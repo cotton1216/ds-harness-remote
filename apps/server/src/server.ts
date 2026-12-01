@@ -254,9 +254,11 @@ export function createRemoteServer(config: Config) {
   /**
    * 允许换票的 redirect_uri。手机 App 的自定义 scheme 是固定值，浏览器地址由
    * DSH_WEB_REDIRECT_URI 声明。换票时逐字比对，授权码不能被换到未声明的地址。
-   * `allowedRedirectUris` 只给测试和自建客户端留口子，生产靠上面两个来源。
+   * `dshgo://auth/callback` 始终保留；`allowedRedirectUris` 供额外的自定义
+   * scheme（如 Android 的 `ruyiapp://auth/ruyiapk/callback`、测试和自建客户端）
+   * 通过 DSH_IAM_OIDC_REDIRECT_URIS 追加。
    */
-  const allowedRedirectUris = new Set<string>(config.allowedRedirectUris ?? ['dshgo://auth/callback'])
+  const allowedRedirectUris = new Set<string>(['dshgo://auth/callback', ...(config.allowedRedirectUris ?? [])])
   if (webRedirectUri !== undefined) allowedRedirectUris.add(webRedirectUri)
   const accounts = validateAccounts(
     config.accounts ?? (iam !== undefined || oidcConfig !== undefined ? [] : [{ account: config.account ?? '', password: config.password ?? '' }]),

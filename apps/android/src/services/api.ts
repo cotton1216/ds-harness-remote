@@ -64,6 +64,23 @@ export type OAuthQrPollResult =
   | { status: 'pending' | 'expired' }
   | { status: 'complete'; token: string }
 
+/**
+ * Enterprise IAM (OIDC authorization code + PKCE) as advertised by the relay.
+ * `redirectUri` in the Server response is the browser callback, not the phone
+ * one; the Android channel always uses its own registered custom scheme.
+ */
+export interface IamOidcLoginConfig {
+  clientId: string
+  authorizeEndpoint: string
+  scope: string
+}
+
+export interface IamExchangeResult {
+  token: string
+  account: string
+  expiresAt?: number
+}
+
 type FetchImplementation = typeof fetch
 
 export class RemoteServerApi {
@@ -178,6 +195,59 @@ export class RemoteServerApi {
       invalidResponse('QR sign-in status')
     }
     return { status: 'complete', token: body.token }
+  }
+
+  /**
+   * Public login capabilities. A 404 means the relay does not advertise the
+   * endpoint at all (older builds); treat that as "no IAM OIDC" rather than an
+   * error, so the rest of the sign-in page keeps working.
+   */
+  async authConfig(): Promise<{ oidc: IamOidcLoginConfig | null }> {
+    let body: unknown
+    try {
+      body = await this.request<unknown>('/api/v1/auth/config', {}, false)
+    } catch (error) {
+      if (error instanceof RemoteApiError && error.status === 404) return { oidc: null }
+      throw error
+    }
+    if (!isRecord(body)) invalidResponse('auth config')
+    const raw = body.oidc
+    if (raw === null || raw === undefined) return { oidc: null }
+    if (!isRecord(raw)
+      || typeof raw.clientId !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(raw.clientId)
+      || typeof raw.authorizeEndpoint !== 'string' || !/^https?:\/\/[^\s]+$/.test(raw.authorizeEndpoint)) {
+      invalidResponse('auth config')
+    }
+    return {
+      oidc: {
+        clientId: raw.clientId,
+        authorizeEndpoint: raw.authorizeEndpoint,
+        scope: typeof raw.scope === 'string' && raw.scope.trim() !== '' ? raw.scope : 'openid profile email',
+      },
+    }
+  }
+
+  /** Exchange a one-time IAM authorization code for a relay account session. */
+  async exchangeIamOidc(input: {
+    code: string
+    codeVerifier: string
+    redirectUri: string
+    nonce?: string
+  }): Promise<IamExchangeResult> {
+    const body = await this.request<unknown>('/api/v1/auth/iam/oidc', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }, false)
+    if (!isRecord(body)
+      || typeof body.token !== 'string' || body.token.length < 16
+      || typeof body.account !== 'string' || body.account.length === 0) {
+      invalidResponse('IAM sign-in')
+    }
+    return {
+      token: body.token,
+      account: body.account,
+      ...(typeof body.expiresAt === 'number' && Number.isFinite(body.expiresAt) ? { expiresAt: body.expiresAt } : {}),
+    }
   }
 
   async accountMe(accountToken: string): Promise<{ account: string }> {

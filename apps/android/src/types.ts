@@ -20,9 +20,13 @@ export type ConnectionStage =
 
 export type ConnectionProbeTransport = 'lan' | 'p2p' | 'turn' | 'relay'
 
-export type LoginMethod = 'oauth' | 'github-oauth' | 'google-oauth' | 'password'
+export type LoginMethod = 'oauth' | 'github-oauth' | 'google-oauth' | 'password' | 'iam'
 
-export type RedirectLoginMethod = Exclude<LoginMethod, 'password'>
+/** Token-redirect channels: the callback carries a ready account token. */
+export type RedirectLoginMethod = Exclude<LoginMethod, 'password' | 'iam'>
+
+/** Any method that can stay pending across an external browser round-trip. */
+export type PendingLoginMethod = Exclude<LoginMethod, 'password'>
 
 export interface ServerConfig {
   baseUrl: string

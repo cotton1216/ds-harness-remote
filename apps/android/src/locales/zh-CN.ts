@@ -318,6 +318,7 @@ const zhCN = {
   },
   status: { online: '在线', offline: '离线', disconnected: '未连接', lan: '局域网直连', relay: '服务器转发', p2p: 'P2P 直连', turn: 'TURN 转发', waiting: '连接中', running: '运行中' },
   setup: {
+    iam: '使用如意账号登录', iamHint: '将打开系统浏览器完成企业账号授权，完成后自动返回。',
     or: '或', heroSignIn: '登录 DeepSeek Harness Remote', emailSignIn: '使用邮箱登录', emailSignInCollapse: '收起邮箱登录',
     title: '登录', signIn: '登录账号', signInAgain: '重新登录', lead: '请选择与远端设备相同的登录方式，继续你的工作。',
     switchServer: "切换服务器", saveServer: "保存服务器", switchServerHint: "保存后会断开当前连接，并需要在新服务器重新登录。",
@@ -775,6 +776,7 @@ const zhCN = {
     currentHost: '当前主机',
   },
   errors: {
+    IAM_NOT_CONFIGURED: '当前服务器未开启如意账号登录，请使用其他方式登录。', IAM_LOGIN_INVALID: '登录回调无效，请重新登录。', IAM_LOGIN_DENIED: '没有获得授权，请重新登录。', IAM_LOGIN_INTERRUPTED: '登录已中断，请重新发起登录。',
     'session/writer-held': '该会话被另一端占用。请先在另一端完全退出 DeepSeek Harness，再在这里重试；仅切换会话或关闭窗口可能不会解除占用。你的消息尚未发送。',
     ACCOUNT_AUTH_REQUIRED: '请先登录，再连接这台手机。', AUTH_INVALID: '登录状态已失效，请重新登录。', AUTH_REQUIRED: '需要重新登录才能继续。', TOKEN_EXPIRED: '登录已过期，请重新登录。', TOKEN_REUSED: '为了保护账号安全，此手机已退出登录。请重新登录。', DEVICE_NOT_FOUND: '找不到这台设备，请刷新设备列表。', DEVICE_REVOKED: '此手机已被移出当前账号，请重新登录。', DEVICE_OWNERSHIP_REQUIRED: '此手机的登录信息已失效，请重新登录。', MEMBERSHIP_REQUIRED: '你已无权访问这台设备。请确认两端登录了同一账号。', HOST_OFFLINE: '这台设备已离线。请确认 DeepSeek Harness 和 DSH Remote 插件正在运行。', DEVICE_OFFLINE: '这台设备已离线。请确认 DeepSeek Harness 和 DSH Remote 插件正在运行。', PEER_IDENTITY_MISMATCH: '这台设备的安全身份已变化。请先确认设备安全，再重新信任。', RATE_LIMITED: '操作太频繁，请稍后再试。', CONNECTION_FAILED: '无法连接这台设备。请检查网络后重试。', P2P_FAILED: '直接连接失败，正在改用服务器转发。', RELAY_UNAVAILABLE: '暂时无法通过服务器连接，请稍后重试。', TURN_UNAVAILABLE: '暂时无法建立稳定连接，正在尝试其他方式。', SECURE_CHANNEL_FAILED: '无法建立安全连接，请重试。', STREAM_TIMEOUT: '会话连接超时，请重试', RPC_TIMEOUT: '设备响应超时，请重试。', UNSUPPORTED_VERSION: 'DSH Remote 版本不兼容，请更新 App 后重试。', METHOD_NOT_ALLOWED: '当前设置不允许从手机执行此操作。', PERMISSION_NOT_PENDING: '这个请求已处理或已过期。', SESSION_NOT_FOUND: '找不到这段对话，请返回对话列表后刷新。', HARNESS_UNAVAILABLE: '这台设备上的 DeepSeek Harness 暂时不可用。请确认它正在运行。', AGENT_BUSY: 'DeepSeek Harness 正在处理其他操作，请稍后再试。', FULL_RESYNC_REQUIRED: '电脑上的对话已更新，请重新打开此对话。',
     CODEX_UNAVAILABLE: '这台设备上的 Codex 当前不可用，请确认电脑端已启用并登录 Codex。', CODEX_TURN_OWNED: '当前 Codex 回合正由另一台设备操作，请稍后再试。', CODEX_APPROVAL_NOT_FOUND: '这个 Codex 确认请求已处理或已过期。', CODEX_PATH_NOT_ALLOWED: '这个目录不在电脑端 Codex 工作区目录中。', FEATURE_NOT_SUPPORTED: '电脑端版本不支持此功能，请更新 DSH Remote 插件。', INVALID_MESSAGE: '服务返回了无法识别的数据，请稍后重试。', serverUnreachable: '无法连接服务。请检查服务地址和网络。', unknown: '操作未完成，请重试。',

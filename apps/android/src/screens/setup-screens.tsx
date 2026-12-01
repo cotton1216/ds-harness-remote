@@ -16,7 +16,7 @@ import { DsBotSettingsModal } from './bot/ds-bot-settings-screen'
 import type { QrLoginStart } from '../state/store-state'
 import { SOURCE_CODE_URL } from '../lib/links'
 import { foregroundService } from '../services/foreground-service'
-import type { OAuthProviderInfo } from '../services/api'
+import type { OAuthProviderInfo, IamOidcLoginConfig } from '../services/api'
 import { BlurHeaderFrame, Button, Field, GroupCard, GroupRow, IconButton, KeyValue, Screen, SectionTitle, TopBar } from '../ui/components'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { transportPreferenceOptions } from '../types'
@@ -33,7 +33,9 @@ import { strings as zhCN, type LanguagePreference } from '../locales/i18n'
 import type { ThemePreference, TypographyDensity } from '../ui/theme'
 
 /** Default DSH Remote Server; a build can override it via EXPO_PUBLIC_DSH_REMOTE_SERVER. */
-const defaultServerUrl = 'https://dsh.r2049.cn'
+// IAM builds ship for the company relay, which advertises the OIDC provider in
+// GET /api/v1/auth/config. Users can still switch servers from the menu.
+const defaultServerUrl = 'https://ai-relay.thchengtay.com'
 const updateUrl = 'https://github.com/liguobao/ds-harness-remote/releases/latest'
 const releaseApiUrl = 'https://api.github.com/repos/liguobao/ds-harness-remote/releases/latest'
 const developerUrl = 'https://www.zhihu.com/people/codelover'
@@ -49,6 +51,7 @@ function qrProviderFor(method: SetupLoginMethod): string | undefined {
 }
 
 function loginMethodLabel(method?: LoginMethod): string {
+  if (method === 'iam') return zhCN.setup.iam
   if (method === 'oauth') return zhCN.setup.oauth
   if (method === 'github-oauth') return zhCN.setup.githubOAuth
   if (method === 'google-oauth') return 'Google'
@@ -68,6 +71,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
   const startOAuth = useAppStore(state => state.startOAuth)
   const startGithubOAuth = useAppStore(state => state.startGithubOAuth)
   const startGoogleOAuth = useAppStore(state => state.startGoogleOAuth)
+  const startIamLogin = useAppStore(state => state.startIamLogin)
   const listLoginProviders = useAppStore(state => state.listLoginProviders)
   const listQrProviders = useAppStore(state => state.listQrProviders)
   const startQrLogin = useAppStore(state => state.startQrLogin)
@@ -84,6 +88,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
   const [loginMethod, setLoginMethod] = useState<SetupLoginMethod>(preferredLoginMethod)
   const [showQr, setShowQr] = useState(false)
   const [loginProviders, setLoginProviders] = useState<OAuthProviderInfo[]>([])
+  const [iamLogin, setIamLogin] = useState<IamOidcLoginConfig>()
   const [providersPhase, setProvidersPhase] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [providerReload, setProviderReload] = useState(0)
   const availableMethods: SetupLoginMethod[] = ([preferredLoginMethod, 'oauth', 'github-oauth', 'google-oauth'] as const)
@@ -119,6 +124,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
     setQrLogin(undefined)
     setShowQr(false)
     setLoginProviders([])
+    setIamLogin(undefined)
     setProvidersPhase('loading')
     void listLoginProviders(serverUrl).then(result => {
       if (cancelled) return
@@ -130,9 +136,11 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
         setShowQr(false)
         setQrLogin(undefined)
         setQrPhase('idle')
+        setIamLogin(undefined)
         return
       }
       setLoginProviders(result.providers)
+      setIamLogin(result.iam)
       setProvidersPhase('ready')
       const nextMethod = ([preferredLoginMethod, 'oauth', 'github-oauth', 'google-oauth'] as const)
         .find(method => result.providers.some(provider => provider.id === qrProviderFor(method))) ?? 'password'
@@ -148,6 +156,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
       setShowQr(false)
       setQrLogin(undefined)
       setQrPhase('idle')
+      setIamLogin(undefined)
     })
     return () => { cancelled = true }
   }, [serverUrl, providerReload, listLoginProviders, preferredLoginMethod, largeScreen])
@@ -207,6 +216,12 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
   const signInWithGoogle = async () => {
     if (serverDirty) return
     const url = await startGoogleOAuth(serverUrl)
+    if (url !== undefined) await Linking.openURL(url)
+  }
+
+  const signInWithIam = async () => {
+    if (serverDirty) return
+    const url = await startIamLogin(serverUrl)
     if (url !== undefined) await Linking.openURL(url)
   }
 
@@ -288,7 +303,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
         // ref instead of being an effect dependency.
         qrCompleted.current = true
         const method = loginMethod
-        if (method === 'password') return
+        if (method === 'password' || method === 'iam') return
         const ok = await completeQrLogin(qrLogin.baseUrl, result.token, method)
         if (ok) {
           // Finish navigation even if this render's tab was switched while the
@@ -487,6 +502,24 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
               : qrVisible
                 ? qrContent
                 : <>
+                    {providersPhase === 'ready' && iamLogin !== undefined && (
+                      <>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={zhCN.setup.iam}
+                          accessibilityState={{ disabled: controlsDisabled, busy: oauthBusy }}
+                          disabled={controlsDisabled}
+                          onPress={() => void signInWithIam()}
+                          style={({ pressed }) => [styles.providerButton, pressed && styles.providerButtonPressed, controlsDisabled && !oauthBusy && styles.providerButtonDisabled]}
+                        >
+                          <View style={styles.providerIcon}>
+                            {oauthBusy ? <ActivityIndicator size="small" color={colors.muted} /> : <ShieldCheck size={22} color={colors.ink} />}
+                          </View>
+                          <Text style={styles.providerButtonText} numberOfLines={1}>{zhCN.setup.iam}</Text>
+                        </Pressable>
+                        <Text style={styles.oauthHint}>{zhCN.setup.iamHint}</Text>
+                      </>
+                    )}
                     {providersPhase === 'ready' && oauthMethods.map(method => {
                       const preparing = oauthBusy && loginMethod === method
                       return (
