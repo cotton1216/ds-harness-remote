@@ -748,6 +748,7 @@ const jaJP = {
   },
   status: { online: "オンライン", offline: "オフライン", disconnected: "切断されました", lan: "直接LAN", relay: "サーバーリレー", p2p: "ダイレクト P2P", turn: "ターンリレー", waiting: "接続中", running: "実行中" },
   setup: {
+    iam: '如意アカウントでサインイン', iamHint: 'システムブラウザーで企業アカウントの認可を行い、完了後に自動で戻ります。',
     twoFactorCode: "確認コードまたはリカバリーコード",
     twoFactorRestart: "パスワードを再入力",
     or: 'または', heroSignIn: 'DeepSeek Harness Remote にサインイン', emailSignIn: 'メールでサインイン', emailSignInCollapse: 'メールログインを閉じる',
@@ -1282,6 +1283,7 @@ const jaJP = {
         : '要対応インボックス',
   },
   errors: {
+    IAM_NOT_CONFIGURED: 'このサーバーでは如意アカウントのサインインが有効になっていません。', IAM_LOGIN_INVALID: 'サインインのコールバックが無効です。もう一度お試しください。', IAM_LOGIN_DENIED: '認可がキャンセルされました。もう一度お試しください。', IAM_LOGIN_INTERRUPTED: 'サインインが中断されました。もう一度開始してください。',
     CURSOR_SESSION_OWNED: '別のデバイスがこの会話を操作しています。履歴は引き続き閲覧できます。ここで続けるには、別のデバイスをホストから切断し、会話を開き直してください。',
     'session/writer-held': "この会話は別のクライアントによって行われています。そのクライアントで DeepSeek Harness を完全に終了してから、ここで再試行してください。会話を切り替えたり、ウィンドウを閉じたりしても、解放されない場合があります。メッセージは送信されていません。",
     ACCOUNT_AUTH_REQUIRED: "この電話を接続する前にサインインしてください。", AUTH_INVALID: "サインインは無効になりました。再度サインインします。", AUTH_REQUIRED: "続行するには、再度サインインしてください。", TOKEN_EXPIRED: "サインインの有効期限が切れました。再度サインインします。", TOKEN_REUSED: "この電話はアカウントを保護するためにサインアウトされました。再度サインインします。", DEVICE_NOT_FOUND: "このデバイスは見つかりませんでした。デバイスリストを更新します。", DEVICE_REVOKED: "この電話はアカウントから削除されました。再度サインインします。", DEVICE_OWNERSHIP_REQUIRED: "この電話のサインイン情報は無効になりました。再度サインインします。", MEMBERSHIP_REQUIRED: "このデバイスにはもうアクセスできません。両方のデバイスが同じアカウントを使用していることを確認してください。", HOST_OFFLINE: "このデバイスはオフラインです。 DeepSeek Harness と DSH Remote プラグインが実行されていることを確認してください。", DEVICE_OFFLINE: "このデバイスはオフラインです。 DeepSeek Harness と DSH Remote プラグインが実行されていることを確認してください。", PEER_IDENTITY_MISMATCH: "このデバイスの安全な ID が変更されました。デバイスを確認し、再度信頼します。", RATE_LIMITED: "操作が多すぎます。後でもう一度試してください。", CONNECTION_FAILED: "このデバイスに接続できませんでした。ネットワークを確認して、もう一度試してください。", P2P_FAILED: "直接接続に失敗しました。サーバーリレーに切り替えます。", RELAY_UNAVAILABLE: "サーバーリレーが一時的に利用できなくなりました。後でもう一度試してください。", TURN_UNAVAILABLE: "安定した接続を確立できませんでした。別の方法を試しています。", SECURE_CHANNEL_FAILED: "安全な接続を確立できませんでした。もう一度やり直してください。", STREAM_TIMEOUT: "セッション接続がタイムアウトしました。再試行してください。", RPC_TIMEOUT: "デバイスの応答に時間がかかりすぎました。もう一度やり直してください。", UNSUPPORTED_VERSION: "この DSH リモート バージョンには互換性がありません。アプリを更新して、もう一度お試しください。", METHOD_NOT_ALLOWED: "現在の設定では、携帯電話からこの操作を行うことはできません。", PERMISSION_NOT_PENDING: "このリクエストはすでに処理されているか、期限が切れています。", SESSION_NOT_FOUND: "この会話は見つかりませんでした。会話リストに戻って更新します。", HARNESS_UNAVAILABLE: "DeepSeek Harnessはこのデバイスでは一時的に利用できません。実行されていることを確認してください。", AGENT_BUSY: "DeepSeek Harnessは別の操作を処理しています。しばらくしてからもう一度お試しください。", FULL_RESYNC_REQUIRED: "会話はコンピュータ上で変わりました。続行するには再度開いてください。",

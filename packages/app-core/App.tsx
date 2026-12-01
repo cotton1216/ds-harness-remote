@@ -574,6 +574,39 @@ function AppNavigator() {
     return () => subscription.remove()
   }, [])
 
+  // IAM SSO deep link: ruyiapp://auth/ruyiapk/callback?code=... resumes the
+  // enterprise sign-in attempt started from the server setup screen. The
+  // channel validates state and exchanges the code; this effect only routes.
+  useEffect(() => {
+    const completeIamLogin = useAppStore.getState().completeIamLogin
+    const handledIamUrl = { current: undefined as string | undefined }
+    const isIamCallback = (url: string): boolean => {
+      try {
+        const parsed = new URL(url)
+        return parsed.protocol === 'ruyiapp:'
+          && parsed.hostname === 'auth'
+          && parsed.pathname.replace(/\/+$/, '') === '/ruyiapk/callback'
+      } catch {
+        return false
+      }
+    }
+    const handleIamUrl = (url: string) => {
+      if (!isIamCallback(url)) return
+      // Android may deliver the same link twice (event + initial URL).
+      if (handledIamUrl.current === url) return
+      handledIamUrl.current = url
+      void completeIamLogin(url).then(ok => {
+        if (ok) {
+          autoRestored.current = false
+          reset({ name: 'chat' })
+        }
+      })
+    }
+    const subscription = Linking.addEventListener('url', event => handleIamUrl(event.url))
+    void Linking.getInitialURL().then(url => { if (url !== null) handleIamUrl(url) })
+    return () => subscription.remove()
+  }, [])
+
   useEffect(() => {
     if (bootPhase !== 'ready' || didChooseInitialRoute.current) return
     didChooseInitialRoute.current = true

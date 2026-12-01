@@ -23,6 +23,16 @@ const helloTimeoutMs = parseHelloTimeout(process.env.DSH_SERVER_HELLO_TIMEOUT_MS
 const forceTerminateGraceMs = parseForceTerminateGrace(process.env.DSH_SERVER_FORCE_TERMINATE_GRACE_MS)
 const maxFramesPerSec = parseMaxFramesPerSec(process.env.DSH_SERVER_MAX_FRAMES_PER_SEC)
 const logLevel = parseLogLevel(process.env.DSH_SERVER_LOG_LEVEL)
+// Additional custom-scheme callbacks allowed to exchange an IAM code. Production
+// relays otherwise accept only `dshgo://auth/callback`; a new App build with its
+// own scheme declares it here, and IAM must register the same value.
+const iamRedirectUris = (process.env.DSH_IAM_OIDC_REDIRECT_URIS ?? '')
+  .split(',')
+  .map(value => value.trim())
+  .filter(Boolean)
+if (iamRedirectUris.some(value => !/^[a-z][a-z0-9+.-]*:\/\/[^\s]+$/i.test(value))) {
+  throw new Error('Invalid DSH_IAM_OIDC_REDIRECT_URIS.')
+}
 // AI-Server 的 profile 不声明可信 issuer：优先 DSH_IAM_ISSUER，否则沿用 OIDC 的 issuer。
 const oidcConfigured = oidcConfigFromEnv(process.env) !== undefined
 const identityBase = identityBaseFromEnv(process.env)
@@ -58,6 +68,7 @@ const app = createRemoteServer({
   logLevel,
   ice: parseIceConfig(process.env),
   attentionWebhookUrl: process.env.DSH_SERVER_ATTENTION_WEBHOOK_URL,
+  ...(iamRedirectUris.length === 0 ? {} : { allowedRedirectUris: iamRedirectUris }),
 })
 app.server.listen(port, process.env.DSH_SERVER_HOST ?? '127.0.0.1', () => console.info(`Remote Server listening on port ${port}`))
 app.server.on('error', () => { console.error('Remote Server could not listen. Check address and port.'); process.exitCode = 1; app.gateway.close() })
