@@ -16,6 +16,7 @@
       "bundleIdentifier": "io.github.liguobao.dshremote.iamsso",
       "buildNumber": "77",
       "infoPlist": {
+        "CFBundleDisplayName": "如意AI",
         "NSSupportsLiveActivities": true,
         "NSLocalNetworkUsageDescription": "DSH Remote connects to trusted Harness hosts on your local network.",
         "NSCameraUsageDescription": "Allow DSH Remote to take photos that you choose to send in a conversation.",

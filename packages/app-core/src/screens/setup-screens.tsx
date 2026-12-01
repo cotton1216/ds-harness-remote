@@ -39,6 +39,7 @@ import { easingCurve, resolveMotion } from '../ui/motion'
 import { useReduceMotion } from '../ui/use-reduce-motion'
 import { SheetModal } from '../ui/sheet'
 import { strings as zhCN, type LanguagePreference } from '../locales/i18n'
+import { appProductName } from '../lib/brand'
 import type { ActivityDockMode, ThemePreference } from '../ui/theme'
 import type { BusySendMode, QuickPromptActionMode } from '../services/storage'
 
@@ -583,8 +584,8 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
             >
               <Path d={FISH_LOGO_PATH} fill={colors.ink} />
             </Svg>
-            <View style={styles.wordmarkRow} accessible accessibilityRole="header" accessibilityLabel="DS Harness Remote">
-              <Text style={styles.wordmark}>DSH REMOTE</Text>
+            <View style={styles.wordmarkRow} accessible accessibilityRole="header" accessibilityLabel={appProductName}>
+              <Text style={styles.wordmark}>{appProductName}</Text>
             </View>
             <Text style={styles.heroLead}>{zhCN.setup.lead}</Text>
           </View>
@@ -1975,7 +1976,7 @@ export function AboutScreen({ onBack }: { onBack: () => void }) {
           <View style={[styles.contentColumn, landscape && { maxWidth: contentMaxWidth }]}>
             <View style={styles.aboutHero}>
               <Image source={require('../../assets/icon.png')} style={styles.aboutLogo} resizeMode="contain" />
-              <Text style={styles.aboutProductName}>DS Harness Remote</Text>
+              <Text style={styles.aboutProductName}>{appProductName}</Text>
               <Text style={styles.aboutVersion}>{versionLabel}</Text>
             </View>
 
@@ -2061,7 +2062,7 @@ function createStyles(colors: ThemeColors) {
   contentColumn: { width: '100%', alignSelf: 'center' },
   hero: { width: '100%', maxWidth: 400, alignSelf: 'center', alignItems: 'center', paddingTop: spacing.xl, paddingHorizontal: spacing.lg },
   wordmarkRow: { alignItems: 'center', marginTop: spacing.md },
-  wordmark: { fontSize: 28, lineHeight: 34, fontWeight: '900', letterSpacing: -0.6, color: colors.ink },
+  wordmark: { fontSize: 28, lineHeight: 34, fontWeight: '900', letterSpacing: 0.4, color: colors.ink },
   wordmarkSub: { ...type.caption, color: colors.muted, letterSpacing: 2, marginTop: 2, fontWeight: '600' },
   heroLead: { ...type.small, color: colors.muted, textAlign: 'center', marginTop: spacing.xs, maxWidth: 340 },
   loginCard: { width: '100%', maxWidth: 400, alignSelf: 'center', marginTop: spacing.xxl, gap: spacing.sm, paddingHorizontal: spacing.lg },

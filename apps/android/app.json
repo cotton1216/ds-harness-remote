@@ -28,6 +28,7 @@
     },
     "plugins": [
       "./plugins/with-remote-foreground-service",
+      "./plugins/with-app-name",
       "expo-file-system",
       [
         "expo-splash-screen",

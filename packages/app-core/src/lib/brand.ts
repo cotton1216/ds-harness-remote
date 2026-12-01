@@ -18,3 +18,10 @@ export const botProductName = overrideBotName.length > 0 ? overrideBotName : '�
 
 /** True when the build keeps the upstream DS-Bot naming. */
 export const usesUpstreamBotName = botProductName === 'DS-Bot'
+
+const overrideAppName = (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_APP_NAME
+  ? process.env.EXPO_PUBLIC_APP_NAME
+  : '').trim()
+
+/** Display name of the app itself, used where the UI shows the product brand. */
+export const appProductName = overrideAppName.length > 0 ? overrideAppName : '如意AI'

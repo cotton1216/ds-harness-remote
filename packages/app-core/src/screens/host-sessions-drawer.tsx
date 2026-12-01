@@ -48,7 +48,7 @@ import {
   Star,
   X,
 } from 'lucide-react-native'
-import { botProductName } from '../lib/brand'
+import { appProductName, botProductName } from '../lib/brand'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAppStore } from '../state/store'
 import { selectCustomAcpBackends, selectKnownMember } from '../state/store-state'
@@ -1895,7 +1895,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         <View style={styles.brandGroup}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`DS Harness Remote · ${strings.settings.about}`}
+            accessibilityLabel={`${appProductName} · ${strings.settings.about}`}
             disabled={onOpenAbout === undefined}
             onPress={() => {
               Keyboard.dismiss()
@@ -1912,7 +1912,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
             >
               <Path d={FISH_LOGO_PATH} fill={colors.ink} />
             </Svg>
-            <Text style={styles.brandTitle} numberOfLines={1}>DS Harness Remote</Text>
+            <Text style={styles.brandTitle} numberOfLines={1}>{appProductName}</Text>
           </Pressable>
           {!membershipLinkHidden && <>
             <Pressable accessibilityRole="link" onPress={() => void openMembershipPlan()}
