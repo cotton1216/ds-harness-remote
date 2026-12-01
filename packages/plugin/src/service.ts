@@ -571,7 +571,12 @@ export class HostPluginRuntime {
     if (this.serverApi === undefined) {
       throw new ServerApiError('SERVER_NOT_CONFIGURED', 'Configure serverUrl before enabling Host access.', false)
     }
-    const result = await this.serverApi.authorizeWithIamToken(this.currentIdentity(), accessToken, signal)
+    const result = await this.serverApi.authorizeWithIamToken(
+      this.currentIdentity(),
+      accessToken,
+      signal,
+      reset => this.recoverHostIdentity(reset),
+    )
     if (!this.closed) this.serverConnection?.resume()
     this.logger.info('Host authorized through IAM session exchange')
     return result

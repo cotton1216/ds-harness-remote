@@ -453,60 +453,58 @@ export class HostServerApi {
 
   /**
    * 向调用方已信任的 Server 交换 IAM 账号会话，再注册 Host。
-   * IAM 与会话令牌只留在请求内存；不覆盖任何已有设备凭据、不轮换身份。
+   * IAM 与会话令牌只留在请求内存。
+   *
+   * 服务端吊销设备是**永久**的：`DELETE /account/devices/{id}` 之后同一 deviceId 再注册一律 403
+   * `DEVICE_REVOKED`。IAM 登录是用户的显式重新授权动作，所以这里和账号密码、OAuth 登录保持同一口径：
+   * 同 Server、同设备身份的旧凭据允许被这次授权覆盖（旧凭据已被吊销时这就是唯一出路）；
+   * 命中吊销且调用方提供 `recoverIdentity` 时轮换本机身份后重试一次。其它身份或其它 Server 的凭据
+   * 仍然要求显式迁移，不能在这里被悄悄覆盖。
    */
   async authorizeWithIamToken(
     identity: HostIdentity,
     accessToken: string,
     signal?: AbortSignal,
+    recoverIdentity?: (reset: AuthorizationReset) => Promise<HostIdentity>,
   ): Promise<DeviceAuthorization> {
     if (this.role !== 'host') {
       throw new ServerApiError('METHOD_NOT_ALLOWED', 'IAM Host registration requires a Host device.', false)
     }
     this.bindIdentity(identity)
     const epoch = this.credentialsEpoch
-    try {
-      return await this.withRefreshLock(async () => {
-        this.lifetime.signal.throwIfAborted()
-        signal?.throwIfAborted()
-        this.assertCredentialsEpoch(epoch)
-        const generation = await this.store.authorizationGeneration()
-        if (await this.store.hasCredentials()) {
-          throw new ServerApiError('AUTHORIZATION_EXISTS', 'Existing device credentials require explicit account migration.', false)
-        }
-        const login = validateWebLogin(await this.publicRequest<unknown>('/api/v1/auth/iam', {
-          method: 'POST',
-          body: JSON.stringify({ token: accessToken }),
-          signal,
-        }))
-        if (login.expiresAt <= Date.now()) {
-          throw new ServerApiError('INVALID_MESSAGE', 'The Server returned an expired account session.', false)
-        }
-        const tokens = validateTokens(await this.publicRequest<unknown>('/api/v1/devices/register', {
-          method: 'POST',
-          body: JSON.stringify({ v: 1, device: this.deviceDescriptor(identity) }),
-          signal,
-        }, login.token))
-        this.lifetime.signal.throwIfAborted()
-        signal?.throwIfAborted()
-        await this.store.requireGeneration(generation)
-        await this.store.requireIdentity(identity.deviceId)
-        this.assertCredentialsEpoch(epoch)
-        await this.saveEnrollmentWhileLocked(epoch, {
-          serverUrl: this.baseUrl,
-          deviceId: identity.deviceId,
-          authorizationMethod: 'account',
-          account: login.account,
-          ...tokens,
-        })
-        return { method: 'account', account: login.account, expiresAt: login.expiresAt, isAdmin: login.isAdmin }
-      })
-    } catch (error) {
-      if (error instanceof ServerCredentialsBusyError) {
-        throw new ServerApiError(error.code, error.message, false)
+    const generation = await this.store.authorizationGeneration()
+    this.lifetime.signal.throwIfAborted()
+    signal?.throwIfAborted()
+    this.assertCredentialsEpoch(epoch)
+    if (await this.store.hasCredentials()) {
+      // 同身份旧凭据 = 重新授权，允许覆盖；load() 只在本 Server + 本 deviceId 下返回记录。
+      const existing = await this.store.load(this.baseUrl, identity.deviceId)
+      if (existing === undefined) {
+        throw new ServerApiError('AUTHORIZATION_EXISTS', 'Existing device credentials require explicit account migration.', false)
       }
-      throw error
     }
+    const login = validateWebLogin(await this.publicRequest<unknown>('/api/v1/auth/iam', {
+      method: 'POST',
+      body: JSON.stringify({ token: accessToken }),
+      signal,
+    }))
+    if (login.expiresAt <= Date.now()) {
+      throw new ServerApiError('INVALID_MESSAGE', 'The Server returned an expired account session.', false)
+    }
+    const authorization = {
+      accountToken: login.token,
+      account: login.account,
+      authorizationMethod: 'account' as const,
+    }
+    try {
+      await this.register(identity, authorization, epoch, generation)
+    } catch (error) {
+      // 吊销是永久的，IAM 登录是用户的显式重新授权动作：轮换本机身份后重试一次。
+      if (!(error instanceof ServerApiError) || error.code !== 'DEVICE_REVOKED' || recoverIdentity === undefined) throw error
+      const replacement = await this.recoverRevokedIdentity(recoverIdentity, epoch, generation)
+      await this.register(replacement.identity, authorization, replacement.epoch, replacement.generation)
+    }
+    return { method: 'account', account: login.account, expiresAt: login.expiresAt, isAdmin: login.isAdmin }
   }
 
   async authorizeOwnedRole(
