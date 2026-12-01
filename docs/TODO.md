@@ -13,6 +13,16 @@ Host 插件、随包 Remote 客户端和 Android 已移除 Harness `0.1.1-rc.2` 
 状态规则：勾选项只表示条目所述范围完成。源码实现、自动化验证与真机验收分别记录。
 RC.1 的源码适配与本地自动化验证见兼容性说明；不能替代真机验收。
 
+## 2026-12-01 Android IAM 单点登录
+
+- [x] Android 客户端接入 IAM OIDC（PKCE S256）、`ruyiapp://auth/ruyiapk/callback` 深链、
+  `io.github.liguobao.dshremote.iamsso` 新包名并行安装；typecheck、559 条测试、签名 APK 构建与真机安装通过。
+- [x] 真机点「使用如意账号登录」可调起 Chrome 到 IAM 授权端点（参数与回调正确）。
+- [ ] IAM 管理台给 client `dsh-remote-mobile` 的 `redirect_uri` 增加
+  `ruyiapp://auth/ruyiapk/callback`（当前返回 `redirect_uri is not registered`）。
+- [ ] 中继部署含 `DSH_IAM_OIDC_REDIRECT_URIS` 的版本并配置该回调，重启后复验换票。
+- [ ] 两项白名单到位后完成真机端到端：账号登录 → 深链回跳 → 设备注册，并补最终截图。
+
 ## 2026-11-05 Harness 0.2.2-rc.1 适配
 
 - [x] 开发基线、Cordis 4.1 / Loader 1.1 / Include 1.1、Node.js 24.9 与 CI/install.sh/文档同步。
