@@ -35,6 +35,42 @@ export function createPluginRouteDispatcher(
       ...(upload.name === undefined ? {} : { name: upload.name }) })}`
     const contentType = upload === undefined ? 'application/json' : 'application/octet-stream'
     const requestBody = upload === undefined ? JSON.stringify(body ?? {}) : Buffer.from(upload.data, 'base64')
+
+    /** Fetch the plugin route over the authenticated local HTTP port. */
+    const postOverPort = async (): Promise<Response | undefined> => {
+      const current = readConnection()
+      const port = readPort()
+      if (current?.authenticatedUrl === undefined || typeof port !== 'number') return undefined
+      const origin = `http://127.0.0.1:${port}`
+      const post = (): Promise<Response> => fetch(`${origin}/${route}${query}`, {
+        method: 'POST',
+        headers: { 'content-type': contentType, ...(cookie === undefined ? {} : { cookie }) },
+        body: requestBody,
+        signal,
+      })
+      const authenticateCookie = async (): Promise<string | undefined> => {
+        const launch = await fetch(current.authenticatedUrl!(`${origin}/`), { redirect: 'manual', signal })
+        await launch.body?.cancel()
+        const setCookie = typeof launch.headers.getSetCookie === 'function' ? launch.headers.getSetCookie() : []
+        return setCookie.map(item => item.split(';', 1)[0]).join('; ') || undefined
+      }
+      if (cookie === undefined) cookie = await authenticateCookie()
+      let result = await post()
+      if (result.status === 401) {
+        cookie = undefined
+        if (isReadOnlyBotRoute(route, body)) {
+          const refreshed = await authenticateCookie()
+          if (refreshed !== undefined) {
+            cookie = refreshed
+            await result.body?.cancel()
+            result = await post()
+            if (result.status === 401) cookie = undefined
+          }
+        }
+      }
+      return result
+    }
+
     let response: Response
     if (handler !== undefined && route !== 'plugin/git-worktree/worktree') {
       // The authenticated Remote channel has already admitted this peer. Invoke
@@ -45,40 +81,22 @@ export function createPluginRouteDispatcher(
         body: requestBody,
         signal,
       }), peer), signal)
-    } else {
-      const port = readPort()
-      if (connection?.authenticatedUrl === undefined || typeof port !== 'number') {
-        return { status: 503, json: { ok: false, error: { code: 'gateway/unavailable', message: 'The local plugin route carrier is unavailable.' } } }
-      }
-      const origin = `http://127.0.0.1:${port}`
-      const authenticateCookie = async (): Promise<string | undefined> => {
-        const launch = await fetch(connection.authenticatedUrl!(`${origin}/`), { redirect: 'manual', signal })
-        await launch.body?.cancel()
-        const setCookie = typeof launch.headers.getSetCookie === 'function' ? launch.headers.getSetCookie() : []
-        return setCookie.map(item => item.split(';', 1)[0]).join('; ') || undefined
-      }
-      const postFallback = async (): Promise<Response> => fetch(`${origin}/${route}${query}`, {
-        method: 'POST',
-        headers: { 'content-type': contentType, ...(cookie === undefined ? {} : { cookie }) },
-        body: requestBody,
-        signal,
-      })
-      if (cookie === undefined) {
-        cookie = await authenticateCookie()
-      }
-      response = await postFallback()
-      if (response.status === 401) {
-        cookie = undefined
-        if (isReadOnlyBotRoute(route, body)) {
-          const refreshedCookie = await authenticateCookie()
-          if (refreshedCookie !== undefined) {
-            cookie = refreshedCookie
-            await response.body?.cancel()
-            response = await postFallback()
-            if (response.status === 401) cookie = undefined
-          }
+      // A plugin may publish its route on the local web server instead of the
+      // shared carrier. Retry once over the authenticated HTTP port only when
+      // the carrier has no such route, so a real 404 from the plugin stays 404.
+      if (response.status === 404) {
+        const fallback = await postOverPort()
+        if (fallback !== undefined) {
+          await response.body?.cancel()
+          response = fallback
         }
       }
+    } else {
+      const fallback = await postOverPort()
+      if (fallback === undefined) {
+        return { status: 503, json: { ok: false, error: { code: 'gateway/unavailable', message: 'The local plugin route carrier is unavailable.' } } }
+      }
+      response = fallback
     }
     const text = await response.text()
     let json: unknown = null
