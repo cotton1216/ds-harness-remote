@@ -31,6 +31,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronsUpDown,
+  Clock,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -39,6 +40,7 @@ import {
   Monitor,
   Plus,
   MoreVertical,
+  Puzzle,
   Search,
   Server,
   Settings,
@@ -46,6 +48,7 @@ import {
   Star,
   X,
 } from 'lucide-react-native'
+import { botProductName } from '../lib/brand'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAppStore } from '../state/store'
 import { selectCustomAcpBackends, selectKnownMember } from '../state/store-state'
@@ -1960,7 +1963,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         />
       )}
 
-      {/* 顶部模式切换底线页签：智能体 / DS-Bot */}
+      {/* 顶部模式切换底线页签：智能体 / Bot（品牌名见 lib/brand） */}
       <View
         style={styles.modeSwitcherWrap}
         onLayout={event => setModeTrackWidth(event.nativeEvent.layout.width)}
@@ -2002,7 +2005,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         <Pressable
           accessibilityRole="tab"
           accessibilityState={{ selected: drawerMode === 'bot' }}
-          accessibilityLabel="DS-Bot"
+          accessibilityLabel={botProductName}
           onPress={() => handleSwitchMode('bot')}
           style={({ pressed }) => [
             styles.modeSwitcherTab,
@@ -2011,7 +2014,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         >
           <Bot size={15} color={drawerMode === 'bot' ? colors.ink : colors.muted} strokeWidth={2} />
           <Text style={[styles.modeSwitcherText, drawerMode === 'bot' && styles.modeSwitcherTextActive]}>
-            DS-Bot
+            {botProductName}
           </Text>
         </Pressable>
       </View>
@@ -2043,24 +2046,48 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         />
       ) : (
         <>
-          {/* Workspaces 标题栏与平台筛选、工具栏 */}
+          {/* 智能体导航卡片：智能体平台 / 插件 / 自动化任务 */}
+          <View style={styles.navGroupWrap}>
+            <GroupCard>
+              <GroupRow
+                first
+                icon={Bot}
+                label={strings.sessions.agentPlatform}
+                value={harnessDisplayName(backend)}
+                accessibilityLabel={`${strings.sessions.agentPlatform} · ${harnessDisplayName(backend)}`}
+                onPress={() => {
+                  setHarnessPickerEverOpened(true)
+                  setHarnessPickerOpen(true)
+                }}
+              />
+              {onOpenPlugins !== undefined && (
+                <GroupRow
+                  icon={Puzzle}
+                  label={strings.plugins.nav}
+                  accessibilityLabel={strings.plugins.nav}
+                  onPress={onOpenPlugins}
+                />
+              )}
+              <GroupRow
+                icon={Clock}
+                label={strings.automation.nav}
+                accessibilityLabel={strings.automation.nav}
+                onPress={() => {
+                  if (onOpenAutomationTasks === undefined) {
+                    Alert.alert(strings.automation.title, strings.automation.empty)
+                    return
+                  }
+                  onOpenAutomationTasks()
+                }}
+              />
+            </GroupCard>
+          </View>
+
+          {/* Workspaces 标题栏与工具栏 */}
           <View ref={toolbarRef} style={styles.workspacesToolbarArea} collapsable={false}>
             <View style={styles.workspacesToolbar}>
               <View style={styles.workspacesTitleGroup}>
                 <Text style={styles.workspacesTitle} numberOfLines={1}>{strings.sessions.workspaces}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${strings.sessions.agentPlatform} · ${harnessDisplayName(backend)}`}
-                  hitSlop={6}
-                  onPress={() => {
-                    setHarnessPickerEverOpened(true)
-                    setHarnessPickerOpen(true)
-                  }}
-                  style={({ pressed }) => [styles.platformChip, pressed && styles.pressedFade]}
-                >
-                  <Text style={styles.platformChipText} numberOfLines={1}>{harnessDisplayName(backend)}</Text>
-                  <ChevronDown size={13} color={colors.muted} strokeWidth={2.1} />
-                </Pressable>
               </View>
               <View style={styles.toolbarActions}>
                 <Pressable
@@ -3092,6 +3119,12 @@ const createStyles = (colors: ThemeColors) =>
       gap: 2,
     },
 
+    navGroupWrap: {
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.xs,
+    },
+
     workspacesToolbarArea: { position: 'relative' },
     workspacesToolbar: {
       flexDirection: 'row',
@@ -3111,24 +3144,6 @@ const createStyles = (colors: ThemeColors) =>
       marginRight: spacing.xs,
     },
     workspacesTitle: { ...type.small, fontSize: 14.5, color: colors.muted, flexShrink: 0 },
-    platformChip: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 3,
-      height: 28,
-      paddingHorizontal: 10,
-      borderRadius: radius.pill,
-      backgroundColor: colors.surfaceStrong,
-      flexShrink: 1,
-      minWidth: 0,
-    },
-    platformChipText: {
-      ...type.caption,
-      fontSize: 12.5,
-      fontWeight: '600',
-      color: colors.ink,
-      flexShrink: 1,
-    },
     toolbarActions: { flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 },
 
     searchContainer: {
