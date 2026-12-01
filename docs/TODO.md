@@ -18,7 +18,8 @@
 - [x] 真机点「使用如意账号登录」可调起 Chrome 到 IAM 授权端点（参数与回调正确）。
 - [x] IAM `dsh-remote-mobile` 的 `redirect_uri` 追加 `ruyiapp://auth/ruyiapk/callback`（2026-12-01 已实施，原 7 条保留，authorize 由 400 变 302；备份 `/root/iam-backup/…20261201.json`）。
 - [x] 中继升级到 `dsh-relay-multi:0.9.3-iam` 并配置 `DSH_IAM_OIDC_REDIRECT_URIS`，`/healthz` 200、`ruyiapp` 与 `dshgo` 探针均 401（已进入换票），真机可进 SSO 登录页。
-- [ ] 两项白名单到位后完成真机端到端：账号登录 → 深链回跳 → 设备注册，并补最终截图。
+- [x] 两项白名单到位后完成真机端到端：账号登录 → 深链回跳 → 设备注册，最终截图见 `images/android-iam-sso/06-after-login.png`、`07-devices-refresh.png`。
+- [ ] Android 端补「设备授权码（配对码）」登录入口，以连接只用配对码的如意客户端 Host。
 - [ ] 离线草稿（#7 / 上游 #409）：断网编辑、后台/杀进程恢复、重连后手动发送一次及离线发送无副作用；Bot 草稿不落盘的差异保留在使用说明。
 - [ ] 大字体、TalkBack、IME/硬件键盘、短窗口、平板/分屏的连续导航和 Sheet 动效；覆盖 reduced motion。
 - [ ] Mermaid（#255）的流式源码、长会话回收、性能/内存、横屏和离线抓包；可移植渲染产物与 #186 契约另行设计。

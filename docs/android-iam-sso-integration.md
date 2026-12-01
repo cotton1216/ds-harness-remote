@@ -167,6 +167,8 @@ App  ──registerDevice(accountToken)────▶ 中继  设备注册 → 
 | 点击登录（前置完成前） | 正常调起系统 Chrome，URL 为 IAM `/api/oidc/authorize`，参数含 `client_id=dsh-remote-mobile`、`redirect_uri=ruyiapp://auth/ruyiapk/callback`、`code_challenge_method=S256` |
 | IAM 响应（前置完成前） | `{"error":"invalid_request","error_description":"redirect_uri is not registered"}` |
 | 白名单 + 中继升级后 | 同一按钮直接进入 IAM SSO 登录页（`/iam/sso/login?redirect…`），不再 400 |
+| 账号密码登录 | 用户在手机端自行输入企业账号密码，登录成功（助手未代输密码） |
+| 深链回调落回 | `ruyiapp://auth/ruyiapk/callback` 回到 App，进入「切换主机」列表；中继记录新设备 `4df82705`（`24122RKC7C · DSH Remote`）注册到账号 `7e568b43` |
 
 截图：
 
@@ -176,9 +178,12 @@ App  ──registerDevice(accountToken)────▶ 中继  设备注册 → 
 - IAM 拒绝未登记回调：`images/android-iam-sso/03-redirect-not-registered.png`。
 - 白名单打通后的登录页：`images/android-iam-sso/04-login-ready.png`。
 - 点击入口进入 SSO：`images/android-iam-sso/05-iam-authorize.png`。
+- 登录成功后进入「切换主机」列表：`images/android-iam-sso/06-after-login.png`。
+- 刷新后的设备列表：`images/android-iam-sso/07-devices-refresh.png`。
 
-结论：**客户端链路本身已经走通到 IAM 授权端点**，前置完成后已能进入 SSO 登录页，
-剩下的只有账号密码输入与回调落回。
+结论：**端到端已通过**。白名单与中继配置到位后，点「使用如意账号登录」→ IAM SSO 登录页 →
+用户输入账号密码 → 深链回跳 → 设备在账号下注册 → 进入「切换主机」列表，全流程在真机完成。
+剩余工作只有：Android 端尚未实现如意客户端的「设备授权码（配对码）」登录入口。
 
 ### 补齐前置的操作记录（2026-12-01 已执行）
 
@@ -188,7 +193,8 @@ IAM 管理台 → OIDC 客户端 → `dsh-remote-mobile` → `redirect_uri` 增�
 ```
 ["dshgo://auth/callback","http://localhost:5173/auth/callback",
  "ruyiai://auth/callback","https://118.196.18.181:8443/app/callback",
- "https://10.10.117.11:26080/auth/callback","https://ai-relay.thchengtay.com/app/callback"]
+ "https://10.10.117.11:26080/auth/callback","https://ai-relay.thchengtay.com/app/callback",
+ "ruyiapp://auth/ruyiapk/callback"]
 ```
 
 若直接操作数据库，等价语句为（先备份该行 JSON）：
