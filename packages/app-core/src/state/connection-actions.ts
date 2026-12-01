@@ -228,7 +228,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           hostDescriptor,
           hostSessionEvents: runtime.connection.hasSessionEvents(),
           hostWorkspaceGit: runtime.connection.hasWorkspaceGit?.() ?? false,
-          codexAvailable: runtime.connection.hasCodex(), codexConfigured: runtime.connection.hasCodexConfigured(),
+          codexAvailable: runtime.connection.hasCodex(), codexConfigured: runtime.connection.hasCodexConfigured?.() ?? false,
           cursorAvailable: runtime.connection.hasCursor(),
           antigravityAvailable: runtime.connection.hasAntigravity(),
           piAvailable: runtime.connection.hasPi(),
