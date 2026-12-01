@@ -283,8 +283,6 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
     if (url !== undefined) await Linking.openURL(url)
   }
 
-  const canSubmit = email.trim().length > 0 && password.length > 0
-
   const canSubmit = challenge === undefined
     ? email.trim().length > 0 && password.length > 0
     : code.trim().length > 0
