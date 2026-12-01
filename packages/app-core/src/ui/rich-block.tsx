@@ -32,10 +32,14 @@ const CSP = [
 ].join('; ')
 
 export function svgBlockHtml(svg: string, background: string): string {
+  // Model-written SVG often relies on `viewBox` alone; without a filled viewport
+  // `height:auto` collapses the drawing to zero and the block looks blank.
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`
     + `<meta http-equiv="Content-Security-Policy" content="${CSP}">`
-    + `<style>html,body{margin:0;padding:8px;background:${background};display:flex;align-items:center;justify-content:center}`
-    + `svg{max-width:100%;height:auto}</style></head><body>${svg}</body></html>`
+    + `<style>html,body{height:100%;margin:0;background:${background};overflow:auto}`
+    + `body{display:flex;align-items:center;justify-content:center;padding:8px;box-sizing:border-box}`
+    + `svg{display:block;max-width:100%;max-height:100%;width:auto;height:auto}</style></head>`
+    + `<body>${svg.trim()}</body></html>`
 }
 
 export function markupBlockHtml(markup: string, background: string, ink: string): string {
