@@ -683,9 +683,24 @@ export function createRemoteServer(config: Config) {
       json(res, 200, { name }); return
     }
     if (method === 'DELETE' && accountDeviceMatch) {
-      const session = accountAuth(req)
-      store.getOwned(accountDeviceMatch[1]!, session.accountId)
-      store.revoke(accountDeviceMatch[1]!)
+      // Web 管理台用账号会话删任意自有设备；手机只有设备令牌，按与改名相同的规则
+      // 兜底：仅 client 角色可发起，且只能删同账号下的 host（不能删自己或其它手机）。
+      const targetId = accountDeviceMatch[1]!
+      let accountId: string
+      let viaAccountSession = true
+      try {
+        accountId = accountAuth(req).accountId
+      } catch {
+        // 无任何凭据仍是「需要登录」；有设备令牌才走手机通道的校验。
+        if (!req.headers.authorization?.startsWith('Bearer ')) throw new ApiError('ACCOUNT_AUTH_REQUIRED', 401)
+        const source = deviceAuth(req)
+        if (source.descriptor.role !== 'client') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+        accountId = source.accountId
+        viaAccountSession = false
+      }
+      const target = store.getOwned(targetId, accountId).descriptor
+      if (!viaAccountSession && target.role !== 'host') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+      store.revoke(targetId)
       json(res, 200, { status: 'revoked' }); return
     }
     if (method === 'POST' && (path === '/api/v1/devices/register' || path === '/api/v1/devices/register-owned-role')) {
