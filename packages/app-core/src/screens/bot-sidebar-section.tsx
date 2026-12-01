@@ -319,22 +319,24 @@ export function BotSidebarSection({
       disabled: busy || Boolean(state?.readOnly),
       onPress: () => setEditor({ kind: 'bot' }),
     },
+    // 小通 hosts have no separate agent roster (the member *is* the agent), so the
+    // entry only appears when the host actually lists agents; otherwise it would
+    // always dead-end on add-agent.
+    ...(agents.length > 0
+      ? [{
+          key: 'new-agent',
+          icon: Sparkles,
+          label: `DSH Agent · ${s.sessions.newSession}`,
+          disabled: busy || Boolean(state?.readOnly),
+          onPress: () => void perform('agent-session', { agentId: agents[0]!.id }),
+        }]
+      : []),
     {
       key: 'new-room',
       icon: Users,
       label: s.bots.newGroup,
       disabled: busy || Boolean(state?.readOnly) || (state?.bots.length ?? 0) < 2,
       onPress: () => setEditor({ kind: 'room' }),
-    },
-    {
-      key: 'new-agent',
-      icon: Sparkles,
-      label: agents.length > 0 ? `DSH Agent · ${s.sessions.newSession}` : 'DSH Agent',
-      disabled: busy || Boolean(state?.readOnly),
-      onPress: () => {
-        if (agents[0]) void perform('agent-session', { agentId: agents[0].id })
-        else void perform('add-agent')
-      },
     },
   ]
 
