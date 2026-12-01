@@ -182,7 +182,7 @@ function withRemoteForegroundService(config) {
       ['VIVO_ATOMIC_SCENE', process.env.DSH_VIVO_ATOMIC_SCENE],
       ['HUAWEI_LIVE_EVENT', process.env.DSH_HUAWEI_LIVE_EVENT],
     ]) {
-      const key = `${PACKAGE}.${name}`
+      const key = `${config.android?.package ?? DEFAULT_PACKAGE}.${name}`
       if (value?.trim()) manifestTools.addMetaDataItemToMainApplication(application, key, value.trim())
       else manifestTools.removeMetaDataItemFromMainApplication(application, key)
     }
