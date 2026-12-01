@@ -321,13 +321,13 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
       }
     },
 
-    async startIamLogin(input) {
+    async startIamLogin(input, redirectUri) {
       set({ busyAction: 'oauth', error: undefined })
       try {
         const identity = get().identity
         if (identity === undefined) throw new Error(zhCN.runtime.identityNotReady)
         const context = await loginFlow.createContext(input, identity)
-        const url = await iamLoginChannel.prepare(context)
+        const url = await iamLoginChannel.prepare(context, redirectUri)
         set({ pendingOAuthBaseUrl: context.baseUrl, pendingOAuthLoginMethod: 'iam', busyAction: undefined })
         return url
       } catch (error) {
@@ -760,7 +760,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
     startGithubOAuth: input => redirect(() => actions.startGithubOAuth(input)),
     startGoogleOAuth: input => redirect(() => actions.startGoogleOAuth(input)),
     startQQOAuth: input => redirect(() => actions.startQQOAuth(input)),
-    startIamLogin: input => redirect(() => actions.startIamLogin(input)),
+    startIamLogin: (input, redirectUri) => redirect(() => actions.startIamLogin(input, redirectUri)),
     completeIamLogin: callbackUrl => login(() => actions.completeIamLogin(callbackUrl)),
     requireReauth: message => change(() => actions.requireReauth(message)),
     signOut: () => change(() => actions.signOut()),

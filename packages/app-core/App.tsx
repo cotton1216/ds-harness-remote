@@ -20,6 +20,7 @@ import { useAttentionStore } from './src/state/attention-store'
 import { useBotTeamStore } from './src/state/bot-store'
 import { ForegroundConnectionRecovery } from './src/services/connection-recovery'
 import { AttentionDeepLinkBuffer, type ParsedAttentionDeepLink } from './src/lib/attention-deeplink'
+import { isIamCallbackUrl } from './src/services/login/iam-flow'
 import { resolveStartupAutoConnect } from './src/lib/auto-connect'
 import type { AttentionItem, AttentionMode } from '@dsh-remote/protocol'
 import {
@@ -574,22 +575,14 @@ function AppNavigator() {
     return () => subscription.remove()
   }, [])
 
-  // IAM SSO deep link: ruyiapp://auth/ruyiapk/callback?code=... resumes the
-  // enterprise sign-in attempt started from the server setup screen. The
-  // channel validates state and exchanges the code; this effect only routes.
+  // IAM SSO deep link: ruyiapp://auth/ruyiapk/callback (Android) or
+  // ruyiappios://auth/ruyiapk/callback (iOS) resumes the enterprise sign-in
+  // attempt started from the server setup screen. The channel validates state
+  // and exchanges the code; this effect only routes.
   useEffect(() => {
     const completeIamLogin = useAppStore.getState().completeIamLogin
     const handledIamUrl = { current: undefined as string | undefined }
-    const isIamCallback = (url: string): boolean => {
-      try {
-        const parsed = new URL(url)
-        return parsed.protocol === 'ruyiapp:'
-          && parsed.hostname === 'auth'
-          && parsed.pathname.replace(/\/+$/, '') === '/ruyiapk/callback'
-      } catch {
-        return false
-      }
-    }
+    const isIamCallback = isIamCallbackUrl
     const handleIamUrl = (url: string) => {
       if (!isIamCallback(url)) return
       // Android may deliver the same link twice (event + initial URL).

@@ -17,7 +17,18 @@
 
 /** Registered callback for this DSH Remote build; must match IAM and relay. */
 export const IAM_REDIRECT_URI = 'ruyiapp://auth/ruyiapk/callback'
+/**
+ * iOS builds register their own scheme so the IAM build can coexist with the
+ * original app: two installed apps cannot share one custom scheme reliably.
+ */
+export const IAM_REDIRECT_URI_IOS = 'ruyiappios://auth/ruyiapk/callback'
+const IAM_CALLBACK_SCHEMES = ['ruyiapp:', 'ruyiappios:'] as const
 export const IAM_SCOPE = 'openid profile email'
+
+/** Callback registered for the platform this build runs on. */
+export function iamRedirectUriFor(platform: string): string {
+  return platform === 'ios' ? IAM_REDIRECT_URI_IOS : IAM_REDIRECT_URI
+}
 
 export interface IamAuthorizeConfig {
   clientId: string
@@ -71,6 +82,7 @@ export function base64UrlEncode(bytes: Uint8Array): string {
 export async function createIamAttempt(
   config: IamAuthorizeConfig,
   crypto: IamCrypto,
+  redirectUri: string = IAM_REDIRECT_URI,
 ): Promise<{ attempt: IamAttempt; challenge: string }> {
   const verifier = base64UrlEncode(crypto.randomBytes(32))
   const challenge = base64UrlEncode(await crypto.sha256(verifier))
@@ -84,7 +96,7 @@ export async function createIamAttempt(
       state,
       verifier,
       nonce,
-      redirectUri: IAM_REDIRECT_URI,
+      redirectUri,
     },
     challenge,
   }
@@ -117,7 +129,7 @@ export function parseIamCallback(raw: string): IamCallbackParams | null {
   } catch {
     return null
   }
-  if (parsed.protocol !== 'ruyiapp:') return null
+  if (!IAM_CALLBACK_SCHEMES.includes(parsed.protocol as (typeof IAM_CALLBACK_SCHEMES)[number])) return null
   if (parsed.hostname !== 'auth') return null
   if (parsed.pathname.replace(/\/+$/, '') !== '/ruyiapk/callback') return null
 

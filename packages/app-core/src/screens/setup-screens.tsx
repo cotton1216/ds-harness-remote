@@ -20,6 +20,7 @@ import type { QrLoginStart } from '../state/store-state'
 import { SOURCE_CODE_URL } from '../lib/links'
 import { foregroundService } from '../services/foreground-service'
 import { serverSession } from '../services/server-session'
+import { iamRedirectUriFor } from '../services/login/iam-flow'
 import type { AccountMembership, IamOidcLoginConfig, OAuthProviderInfo } from '../services/api'
 import { BlurHeaderFrame, Button, Field, GroupCard, GroupRow, IconButton, KeyValue, Screen, SectionTitle, TopBar } from '../ui/components'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -279,7 +280,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
 
   const signInWithIam = async () => {
     if (serverDirty) return
-    const url = await startIamLogin(serverUrl)
+    const url = await startIamLogin(serverUrl, iamRedirectUriFor(Platform.OS))
     if (url !== undefined) await Linking.openURL(url)
   }
 

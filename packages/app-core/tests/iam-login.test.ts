@@ -2,11 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RemoteServerApi } from '../src/services/api'
 import {
   IAM_REDIRECT_URI,
+  IAM_REDIRECT_URI_IOS,
   IamLoginChannel,
   IamLoginError,
   base64UrlEncode,
   buildAuthorizeUrl,
   createIamAttempt,
+  iamRedirectUriFor,
+  isIamCallbackUrl,
   parseIamCallback,
 } from '../src/services/login'
 import type { DeviceIdentity } from '../src/types'
@@ -95,6 +98,20 @@ describe('IAM OIDC Android sign-in', () => {
     expect(parseIamCallback('ruyiapp://auth/ruyiapk/other?code=c1')).toBeNull()
     expect(parseIamCallback('dshgo://auth/callback?code=c1')).toBeNull()
     expect(parseIamCallback('ruyiapp://auth/ruyiapk/callback')).toBeNull()
+  })
+
+  it('routes iOS builds through the ruyiappios callback without changing Android', async () => {
+    expect(iamRedirectUriFor('ios')).toBe(IAM_REDIRECT_URI_IOS)
+    expect(iamRedirectUriFor('android')).toBe(IAM_REDIRECT_URI)
+    const { attempt, challenge } = await createIamAttempt(iamConfig, crypto, IAM_REDIRECT_URI_IOS)
+    expect(attempt.redirectUri).toBe(IAM_REDIRECT_URI_IOS)
+    const url = new URL(buildAuthorizeUrl(attempt, challenge))
+    expect(url.searchParams.get('redirect_uri')).toBe(IAM_REDIRECT_URI_IOS)
+    const callback = 'ruyiappios://auth/ruyiapk/callback?code=c9&state=s9'
+    expect(parseIamCallback(callback)).toEqual({ code: 'c9', state: 's9' })
+    expect(isIamCallbackUrl(callback)).toBe(true)
+    expect(isIamCallbackUrl('ruyiapp://auth/ruyiapk/callback?code=c9&state=s9')).toBe(true)
+    expect(isIamCallbackUrl('dshgo://auth/callback?code=c9')).toBe(false)
   })
 
   it('prepares a browser URL and refuses when the relay does not advertise IAM', async () => {

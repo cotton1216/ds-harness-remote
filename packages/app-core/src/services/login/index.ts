@@ -4,9 +4,12 @@ export { passwordLoginChannel, type PasswordLoginInput } from './password-channe
 export { IamLoginChannel, IamLoginError } from './iam-channel'
 export {
   IAM_REDIRECT_URI,
+  IAM_REDIRECT_URI_IOS,
   base64UrlEncode,
   buildAuthorizeUrl,
   createIamAttempt,
+  iamRedirectUriFor,
+  isIamCallbackUrl,
   parseIamCallback,
 } from './iam-flow'
 export type { IamAttempt, IamAuthorizeConfig, IamCallbackParams, IamCrypto } from './iam-flow'

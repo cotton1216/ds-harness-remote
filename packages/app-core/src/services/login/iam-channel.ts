@@ -43,7 +43,7 @@ export class IamLoginChannel {
   }
 
   /** Build and remember one attempt, returning the browser authorization URL. */
-  async prepare(context: LoginChannelContext): Promise<string> {
+  async prepare(context: LoginChannelContext, redirectUri: string = IAM_REDIRECT_URI): Promise<string> {
     let config
     try {
       config = await context.publicApi.authConfig()
@@ -53,7 +53,7 @@ export class IamLoginChannel {
     if (config.oidc === null) {
       throw new IamLoginError('IAM_NOT_CONFIGURED', 'IAM sign-in is not configured on this relay.')
     }
-    const { attempt, challenge } = await createIamAttempt(config.oidc, await this.cryptoFor())
+    const { attempt, challenge } = await createIamAttempt(config.oidc, await this.cryptoFor(), redirectUri)
     this.pending = { attempt, baseUrl: context.baseUrl }
     return buildAuthorizeUrl(attempt, challenge)
   }
@@ -83,7 +83,7 @@ export class IamLoginChannel {
     const session = await context.publicApi.exchangeIamOidc({
       code: params.code,
       codeVerifier: pending.attempt.verifier,
-      redirectUri: IAM_REDIRECT_URI,
+      redirectUri: pending.attempt.redirectUri,
       nonce: pending.attempt.nonce,
     })
     const { credentials } = await serverSession.registerWithAccountToken(
