@@ -18,9 +18,10 @@ RC.1 的源码适配与本地自动化验证见兼容性说明；不能替代真
 - [x] Android 客户端接入 IAM OIDC（PKCE S256）、`ruyiapp://auth/ruyiapk/callback` 深链、
   `io.github.liguobao.dshremote.iamsso` 新包名并行安装；typecheck、559 条测试、签名 APK 构建与真机安装通过。
 - [x] 真机点「使用如意账号登录」可调起 Chrome 到 IAM 授权端点（参数与回调正确）。
-- [ ] IAM 管理台给 client `dsh-remote-mobile` 的 `redirect_uri` 增加
-  `ruyiapp://auth/ruyiapk/callback`（当前返回 `redirect_uri is not registered`）。
-- [ ] 中继部署含 `DSH_IAM_OIDC_REDIRECT_URIS` 的版本并配置该回调，重启后复验换票。
+- [x] IAM `dsh-remote-mobile` 的 `redirect_uri` 追加 `ruyiapp://auth/ruyiapk/callback`
+  （2026-12-01 已实施，原 7 条保留，authorize 由 400 变 302；备份 `/root/iam-backup/…20261201.json`）。
+- [x] 中继升级到 `dsh-relay-multi:0.9.3-iam` 并配置 `DSH_IAM_OIDC_REDIRECT_URIS`，
+  `/healthz` 200、`ruyiapp` 与 `dshgo` 探针均 401（已进入换票），真机可进 SSO 登录页。
 - [ ] 两项白名单到位后完成真机端到端：账号登录 → 深链回跳 → 设备注册，并补最终截图。
 
 ## 2026-11-05 Harness 0.2.2-rc.1 适配

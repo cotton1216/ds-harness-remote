@@ -49,23 +49,28 @@ App  ──registerDevice(accountToken)────▶ 中继  设备注册 → 
 | `POST /api/v1/auth/aiserver/exchange` | 404 `METHOD_NOT_FOUND` | 中继未配置 aiserver，Mika 那条路走不通 |
 | `POST /api/v1/auth/iam/oidc` | 401 `AUTH_INVALID` | 路由已注册，可换票 |
 | IAM authorize + `dshgo://auth/callback` | 200，跳 SSO 登录页 | 旧回调已登记 |
-| IAM authorize + `ruyiapp://auth/ruyiapk/callback` | 400 | **新回调尚未在 IAM 白名单登记** |
-| 中继对 `ruyiapp://…` 换票 | 400 `INVALID_MESSAGE` | **中继换票白名单也尚未登记** |
+| IAM authorize + `ruyiapp://auth/ruyiapk/callback` | 初次 400；登记后 302 | 新回调需在 IAM 白名单登记（已完成） |
+| 中继对 `ruyiapp://…` 换票 | 初次 400 `INVALID_MESSAGE`；升级后 401 `AUTH_INVALID` | 换票白名单需随镜像升级（已完成） |
 
-因此代码可以先合、包可以先装，但真机登录要成功，必须先把下面两条外部前置做完。
+因此代码可以先合、包可以先装，但真机登录要成功，必须先把下面两条外部前置做完。两条均已于
+2026-12-01 在现网完成，见 §4 的实施记录。
 
-## 4. 外部前置（阻塞真机登录的唯一条件）
+## 4. 外部前置（已实施）
 
-1. **IAM 管理台**：给 client `dsh-remote-mobile` 的 `redirect_uri` 白名单新增
-   `ruyiapp://auth/ruyiapk/callback`，保留已有的 `dshgo://auth/callback` 与 Web 回调。
-2. **中继服务端**（`/root/dsh-relay-multi` 一类部署）新增环境变量：
+2026-12-01 按「先 IAM 白名单、再中继镜像、最后真机登录」的顺序在现网完成，两项都是**增加**，
+未替换任何现有客户端配置：
 
-   ```
-   DSH_IAM_OIDC_REDIRECT_URIS=ruyiapp://auth/ruyiapk/callback
-   ```
-
-   该项由本分支新增（`apps/server/src/main.ts` 解析、`server.ts` 合并进换票白名单），
-   部署方需要按自己的发布流程更新并重启中继。
+1. **IAM 白名单（已完成）**。`iam_oidc_clients` 中 `dsh-remote-mobile` 的 `redirect_uris` 追加
+   `ruyiapp://auth/ruyiapk/callback`，原 7 条（`dshgo://auth/callback`、`ruyiai://auth/callback`、
+   Web 回调等）全部保留。备份在服务器 `/root/iam-backup/dsh-remote-mobile-redirect-uris-20261201.json`。
+   验证：authorize 带新回调由 400 变为 **302**（跳 SSO 登录页）。
+2. **中继镜像升级（已完成）**。服务器用本分支源码构建 `dsh-relay-multi:0.9.3-iam`，
+   环境文件 `/root/dsh-relay-multi/iam-oidc.env`（600，四键）新增
+   `DSH_IAM_OIDC_REDIRECT_URIS=ruyiapp://auth/ruyiapk/callback`，切换脚本
+   `/root/dsh-relay-multi/switch-to-iam-android.sh`（支持 `check|switch|rollback`，失败自动回滚）。
+   `server.ts` 的白名单是「默认 `dshgo` + 配置项合并」，旧回调不受影响。
+   验证：`/healthz` 200；`POST /api/v1/auth/iam/oidc` 用 `ruyiapp` 与 `dshgo` 两个回调各打一次
+   假 code，均返回 401 `AUTH_INVALID`（已进入 IAM 换票，白名单不再拦截）。
 
 未完成上述两项时，点「使用如意账号登录」会在 IAM 授权页收到 400（或换票 400），
 表现为登录中断，而不是 App 崩溃。
@@ -159,8 +164,9 @@ App  ──registerDevice(accountToken)────▶ 中继  设备注册 → 
 | APK 签名 | `CN=Yuan AI`，SHA-256 `5c448ff7…bbdd0d`，与 Mika 的 `yuan-release.jks` 一致 |
 | 桌面图标 | 「DSH Remote」与「DSH Remote IAM」并存 |
 | 登录页 | 顶部出现「使用如意账号登录」，提示「将打开系统浏览器完成企业账号授权，完成后自动返回」 |
-| 点击登录 | 正常调起系统 Chrome，URL 为 IAM `/api/oidc/authorize`，参数含 `client_id=dsh-remote-mobile`、`redirect_uri=ruyiapp://auth/ruyiapk/callback`、`code_challenge_method=S256` |
-| IAM 响应 | `{"error":"invalid_request","error_description":"redirect_uri is not registered"}` |
+| 点击登录（前置完成前） | 正常调起系统 Chrome，URL 为 IAM `/api/oidc/authorize`，参数含 `client_id=dsh-remote-mobile`、`redirect_uri=ruyiapp://auth/ruyiapk/callback`、`code_challenge_method=S256` |
+| IAM 响应（前置完成前） | `{"error":"invalid_request","error_description":"redirect_uri is not registered"}` |
+| 白名单 + 中继升级后 | 同一按钮直接进入 IAM SSO 登录页（`/iam/sso/login?redirect…`），不再 400 |
 
 截图：
 
@@ -168,11 +174,13 @@ App  ──registerDevice(accountToken)────▶ 中继  设备注册 → 
   这是默认服务器（`https://ai-relay.thchengtay.com`）下发 OIDC 配置后才渲染的按钮；
   换回没有 OIDC 的服务器时按钮自动隐藏，见 `images/android-iam-sso/01-launch.png`。
 - IAM 拒绝未登记回调：`images/android-iam-sso/03-redirect-not-registered.png`。
+- 白名单打通后的登录页：`images/android-iam-sso/04-login-ready.png`。
+- 点击入口进入 SSO：`images/android-iam-sso/05-iam-authorize.png`。
 
-结论：**客户端链路本身已经走通到 IAM 授权端点**，唯一卡点是 §4 的两条外部前置。
-在完成登记前，登录会停在这一步，不会在 App 内产生错误状态或崩溃。
+结论：**客户端链路本身已经走通到 IAM 授权端点**，前置完成后已能进入 SSO 登录页，
+剩下的只有账号密码输入与回调落回。
 
-### 补齐前置的精确操作
+### 补齐前置的操作记录（2026-12-01 已执行）
 
 IAM 管理台 → OIDC 客户端 → `dsh-remote-mobile` → `redirect_uri` 增加
 `ruyiapp://auth/ruyiapk/callback`（保留原有全部条目）。当前登记值为：
