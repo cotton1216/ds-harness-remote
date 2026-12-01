@@ -1283,6 +1283,7 @@ const deDE = {
         : 'Aufgaben-Posteingang',
   },
   errors: {
+    METHOD_NOT_FOUND: 'Der Server unterstützt diese Aktion noch nicht. Bitten Sie den Administrator, den Relay-Dienst zu aktualisieren.',
     IAM_NOT_CONFIGURED: 'Dieser Server bietet keine Ruyi-Konto-Anmeldung. Verwende eine andere Methode.', IAM_LOGIN_INVALID: 'Der Anmelde-Callback war ungültig. Bitte erneut versuchen.', IAM_LOGIN_DENIED: 'Die Autorisierung wurde abgebrochen. Bitte erneut versuchen.', IAM_LOGIN_INTERRUPTED: 'Die Anmeldung wurde unterbrochen. Bitte neu starten.',
     CURSOR_SESSION_OWNED: 'Ein anderes Gerät steuert diese Unterhaltung. Der Verlauf bleibt verfügbar. Um hier fortzufahren, trenne das andere Gerät vom Host und öffne die Unterhaltung erneut.',
     'session/writer-held': "Dieses Gespräch wird von einem anderen Kunden geführt. Beenden Sie DeepSeek Harness auf diesem Client vollständig und versuchen Sie es dann hier erneut. Das Wechseln von Gesprächen oder das Schließen des Fensters wird möglicherweise nicht freigegeben. Ihre Nachricht wurde nicht gesendet.",

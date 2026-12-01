@@ -1292,6 +1292,7 @@ const zhTW = {
         : '待處理收件匣',
   },
   errors: {
+    METHOD_NOT_FOUND: '伺服器暫不支援這項操作，請管理員更新中繼服務後再試。',
     IAM_NOT_CONFIGURED: '目前伺服器未開啟如意帳號登入，請使用其他方式登入。', IAM_LOGIN_INVALID: '登入回呼無效，請重新登入。', IAM_LOGIN_DENIED: '未取得授權，請重新登入。', IAM_LOGIN_INTERRUPTED: '登入已中斷，請重新發起登入。',
     CURSOR_SESSION_OWNED: '另一部裝置正在控制此對話。你仍可查看記錄。若要在這裡繼續，請先從另一部裝置中斷與主機的連線，再重新開啟對話。',
     'session/writer-held': '該會話被另一端佔用。請先在另一端完全退出 DeepSeek Harness，再在這裡重試；僅切換會話或關閉視窗可能不會解除佔用。你的訊息尚未傳送。',

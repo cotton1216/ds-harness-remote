@@ -1283,6 +1283,7 @@ const esES = {
         : 'Bandeja de atención',
   },
   errors: {
+    METHOD_NOT_FOUND: 'El servidor aún no admite esta acción. Pida al administrador que actualice el servicio de retransmisión.',
     IAM_NOT_CONFIGURED: 'Este servidor no ofrece inicio de sesión con cuenta Ruyi. Usa otro método.', IAM_LOGIN_INVALID: 'La devolución de llamada no es válida. Inténtalo de nuevo.', IAM_LOGIN_DENIED: 'La autorización se canceló. Inténtalo de nuevo.', IAM_LOGIN_INTERRUPTED: 'El inicio de sesión se interrumpió. Vuelve a empezar.',
     CURSOR_SESSION_OWNED: 'Otro dispositivo controla esta conversación. Puedes seguir consultando el historial. Para continuar aquí, desconecta el otro dispositivo del Host y vuelve a abrir la conversación.',
     'session/writer-held': "Esta conversación la mantiene otro cliente. Salga completamente de DeepSeek Harness en ese cliente y vuelva a intentarlo aquí; Es posible que cambiar de conversación o cerrar su ventana no lo libere. Tu mensaje no ha sido enviado.",

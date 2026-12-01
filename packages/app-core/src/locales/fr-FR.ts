@@ -1283,6 +1283,7 @@ const frFR = {
         : 'Boîte d’actions',
   },
   errors: {
+    METHOD_NOT_FOUND: 'Le serveur ne prend pas encore en charge cette action. Demandez à un administrateur de mettre à jour le service de relais.',
     IAM_NOT_CONFIGURED: 'Ce serveur ne propose pas la connexion avec un compte Ruyi. Utilisez une autre méthode.', IAM_LOGIN_INVALID: 'Le retour de connexion est invalide. Veuillez réessayer.', IAM_LOGIN_DENIED: 'L’autorisation a été annulée. Veuillez réessayer.', IAM_LOGIN_INTERRUPTED: 'La connexion a été interrompue. Veuillez recommencer.',
     CURSOR_SESSION_OWNED: 'Un autre appareil contrôle cette conversation. Vous pouvez toujours consulter son historique. Pour continuer ici, déconnectez l’autre appareil de l’hôte et rouvrez la conversation.',
     'session/writer-held': "Cette conversation est tenue par un autre client. Quittez complètement DeepSeek Harness sur ce client, puis réessayez ici ; changer de conversation ou fermer sa fenêtre peut ne pas le libérer. Votre message n'a pas été envoyé.",
