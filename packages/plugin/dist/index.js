@@ -65519,7 +65519,8 @@ var connectIncomingPayloadSchema = external_exports.object({
   connectionId: external_exports.string().min(1),
   clientDeviceId: external_exports.string().min(1),
   clientIdentityKey: identityKeySchema,
-  authorization: external_exports.literal("account"),
+  authorization: external_exports.enum(["account", "guest"]),
+  grantScope: external_exports.array(external_exports.string().min(1).max(32)).max(8).optional(),
   preferredTransports: external_exports.array(external_exports.unknown()).min(1).max(MAX_PREFERRED_TRANSPORT_ENTRIES).pipe(external_exports.array(transportEnum)),
   relayEndpoint: external_exports.string().url().optional(),
   relayTicket: external_exports.string().min(1).optional(),
@@ -76187,8 +76188,17 @@ function parseAuthorizedPeer(value) {
     identityKey: item.identityKey,
     membershipId: item.membershipId,
     ...typeof item.online === "boolean" ? { online: item.online } : {},
-    ...typeof item.lastSeenAt === "number" && Number.isSafeInteger(item.lastSeenAt) ? { lastSeenAt: item.lastSeenAt } : {}
+    ...typeof item.lastSeenAt === "number" && Number.isSafeInteger(item.lastSeenAt) ? { lastSeenAt: item.lastSeenAt } : {},
+    ...parseGuestGrant(item.guest) === void 0 ? {} : { guest: parseGuestGrant(item.guest) }
   };
+}
+function parseGuestGrant(value) {
+  if (value === void 0) return void 0;
+  const item = requireRecord(value, "guest grant");
+  if (typeof item.hostDeviceId !== "string" || item.hostDeviceId.length === 0 || !Array.isArray(item.scope) || typeof item.expiresAt !== "number" || !Number.isSafeInteger(item.expiresAt)) {
+    throw new ServerApiError("INVALID_MESSAGE", "The Server returned invalid guest grant data.", false);
+  }
+  return { hostDeviceId: item.hostDeviceId, scope: item.scope.filter((entry) => typeof entry === "string"), expiresAt: item.expiresAt };
 }
 function parseIceServer(value) {
   const parsed = parseRtcIceServer(value);
@@ -115173,7 +115183,7 @@ var ConnectionController = class {
     }
     await Promise.all(replaced.map((connection2) => this.disconnect(connection2, "CONNECTION_REPLACED")));
     const router = this.createRouter(
-      { connectionId, peerDeviceId: channel.peerDeviceId, peerIdentityKey: channel.peerIdentityKey, memberRelayUpload: () => channel.memberRelayUpload === true, transportMode: () => channel.mode, sameLinkIpv6Endpoints: channel.sameLinkIpv6Endpoints?.bind(channel), lanWebAddress: channel.lanWebAddress?.bind(channel), createTransportUpgradeHost: channel.createTransportUpgradeHost?.bind(channel) },
+      { connectionId, peerDeviceId: channel.peerDeviceId, ...channel.grantScope === void 0 ? {} : { grantScope: channel.grantScope }, peerIdentityKey: channel.peerIdentityKey, memberRelayUpload: () => channel.memberRelayUpload === true, transportMode: () => channel.mode, sameLinkIpv6Endpoints: channel.sameLinkIpv6Endpoints?.bind(channel), lanWebAddress: channel.lanWebAddress?.bind(channel), createTransportUpgradeHost: channel.createTransportUpgradeHost?.bind(channel) },
       (message) => this.sendTo(connectionId, channel, message)
     );
     const connection = {
@@ -115691,7 +115701,7 @@ var HOST_CAPABILITIES = [
   "agent.acp.transfer.v1"
 ];
 var RpcRouter = class {
-  constructor(maxPending = 128, logger2, _reserved, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, compaction, lanUpload, transportUpgrade, sessionTransfer, dshWeb, lanWeb, sameLinkIpv6Endpoints, workspaceGit, attention) {
+  constructor(maxPending = 128, logger2, _reserved, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, compaction, lanUpload, transportUpgrade, sessionTransfer, dshWeb, lanWeb, sameLinkIpv6Endpoints, workspaceGit, attention, allowedDomains) {
     this.maxPending = maxPending;
     this.logger = logger2;
     this.harnessRemote = harnessRemote;
@@ -115711,6 +115721,7 @@ var RpcRouter = class {
     this.sameLinkIpv6Endpoints = sameLinkIpv6Endpoints;
     this.workspaceGit = workspaceGit;
     this.attention = attention;
+    this.allowedDomains = allowedDomains;
   }
   active = 0;
   async closePeerStreams() {
@@ -115737,6 +115748,9 @@ var RpcRouter = class {
     if (!parsedPayload.success) return createRpcError(message.id, "INVALID_MESSAGE", "The RPC request payload is invalid.");
     if (!apiMethods.has(parsedPayload.data.method)) {
       return createRpcError(message.id, "METHOD_NOT_FOUND", "The requested method does not exist.");
+    }
+    if (this.allowedDomains !== void 0 && !this.allowedDomains.some((domain2) => parsedPayload.data.method.startsWith(`${domain2}.`))) {
+      return createRpcError(message.id, "MEMBERSHIP_REQUIRED", "This remote connection is limited to its granted domains.");
     }
     const request2 = message;
     if (this.active >= this.maxPending) {
@@ -116631,6 +116645,20 @@ var HostServerConnection = class {
       return;
     }
     if (this.socket !== sourceSocket) return;
+    if (payload.authorization === "guest") {
+      const grant = descriptor.guest;
+      if (grant === void 0 || grant.hostDeviceId !== this.identity.deviceId || grant.expiresAt <= Date.now() || payload.grantScope.some((scope3) => !grant.scope.includes(scope3))) {
+        this.sendControl("connect.rejected", { connectionId: payload.connectionId });
+        this.logger.warn("connection rejected by guest grant", {
+          clientDeviceId: shortId3(payload.clientDeviceId),
+          reason: grant === void 0 ? "missing-grant" : grant.expiresAt <= Date.now() ? "expired" : "scope-mismatch"
+        });
+        return;
+      }
+    } else if (descriptor.guest !== void 0) {
+      this.sendControl("connect.rejected", { connectionId: payload.connectionId });
+      return;
+    }
     if (descriptor.role !== "client" || descriptor.deviceId !== payload.clientDeviceId || descriptor.identityKey !== payload.clientIdentityKey) {
       this.sendControl("connect.rejected", { connectionId: payload.connectionId });
       this.logger.warn("connection rejected by peer identity validation", {
@@ -116671,6 +116699,7 @@ var HostServerConnection = class {
       prologue: createNoisePrologue(payload.connectionId, this.identity.deviceId, peer.deviceId)
     });
     const tunnel = {
+      ...payload.authorization === "guest" ? { grantScope: descriptor.guest.scope, guestExpiresAt: descriptor.guest.expiresAt } : {},
       memberUploadExpiresAt: payload.memberUploadExpiresAt,
       recoveryTicket: this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY) ? payload.recoveryTicket : void 0,
       relayRecoveryTicket: this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY) ? payload.relayRecoveryTicket : void 0,
@@ -117430,6 +117459,10 @@ var ServerNoiseChannel = class {
   security;
   peerDeviceId;
   peerIdentityKey;
+  /** 访客连接的可用域白名单；账号成员为 undefined。 */
+  get grantScope() {
+    return this.tunnel.grantScope;
+  }
   mode;
   createTransportUpgradeHost;
   transmitSequenced;
@@ -117645,7 +117678,7 @@ function requireHelloAck(value) {
 }
 function requireConnectIncoming(value) {
   const payload = requireObject(value);
-  if (typeof payload.connectionId !== "string" || typeof payload.clientDeviceId !== "string" || typeof payload.clientIdentityKey !== "string" || payload.authorization !== "account" || !Array.isArray(payload.preferredTransports)) {
+  if (typeof payload.connectionId !== "string" || typeof payload.clientDeviceId !== "string" || typeof payload.clientIdentityKey !== "string" || payload.authorization !== "account" && payload.authorization !== "guest" || payload.authorization === "guest" && (!Array.isArray(payload.grantScope) || payload.grantScope.length === 0) || !Array.isArray(payload.preferredTransports)) {
     throw new ControlConnectionError("INVALID_MESSAGE", "connect.incoming payload is invalid.");
   }
   return payload;
@@ -120399,7 +120432,8 @@ var HostPluginRuntime = class {
         this.attention.createPeerRoute(
           context.connectionId,
           (event2) => send(createEvent("attention.follow.event", event2))
-        )
+        ),
+        context.grantScope
       );
     }, this.logger);
     if (config2.serverUrl !== void 0) {
