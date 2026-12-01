@@ -35,6 +35,9 @@
 
 ## Android 与界面
 
+- [x] Android IAM 单点登录（2026-12-01）：接入 IAM OIDC（PKCE S256）、`ruyiapp://auth/ruyiapk/callback` 深链、`io.github.liguobao.dshremote.iamsso` 新包名并行安装；typecheck、559 条测试、签名 APK 构建与真机安装通过；真机可调起 Chrome 到 IAM 授权端点。
+- [ ] IAM 管理台给 client `dsh-remote-mobile` 的 `redirect_uri` 增加 `ruyiapp://auth/ruyiapk/callback`，中继部署含 `DSH_IAM_OIDC_REDIRECT_URIS` 的版本并配置该回调，重启后复验换票。
+- [ ] 两项白名单到位后完成真机端到端：账号登录 → 深链回跳 → 设备注册，并补最终截图。
 - [ ] 离线草稿（#7 / 上游 #409）：断网编辑、后台/杀进程恢复、重连后手动发送一次及离线发送无副作用；Bot 草稿不落盘的差异保留在使用说明。
 - [ ] 大字体、TalkBack、IME/硬件键盘、短窗口、平板/分屏的连续导航和 Sheet 动效；覆盖 reduced motion。
 - [ ] Mermaid（#255）的流式源码、长会话回收、性能/内存、横屏和离线抓包；可移植渲染产物与 #186 契约另行设计。
