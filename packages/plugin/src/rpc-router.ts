@@ -153,6 +153,8 @@ export class RpcRouter {
     private readonly sameLinkIpv6Endpoints?: AuthenticatedPeerChannel['sameLinkIpv6Endpoints'],
     private readonly workspaceGit?: WorkspaceGitHost,
     private readonly attention?: AttentionPeerRoute,
+    /** 访客连接只开放这些域（方法前缀）；账号成员不传，保持全量。 */
+    private readonly allowedDomains?: readonly string[],
   ) {}
 
   async closePeerStreams(): Promise<void> {
@@ -180,6 +182,10 @@ export class RpcRouter {
     if (!parsedPayload.success) return createRpcError(message.id, 'INVALID_MESSAGE', 'The RPC request payload is invalid.')
     if (!apiMethods.has(parsedPayload.data.method)) {
       return createRpcError(message.id, 'METHOD_NOT_FOUND', 'The requested method does not exist.')
+    }
+    if (this.allowedDomains !== undefined
+      && !this.allowedDomains.some(domain => parsedPayload.data.method.startsWith(`${domain}.`))) {
+      return createRpcError(message.id, 'MEMBERSHIP_REQUIRED', 'This remote connection is limited to its granted domains.')
     }
     const request = message as RemoteMessage<RpcRequestPayload>
     if (this.active >= this.maxPending) {

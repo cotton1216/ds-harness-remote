@@ -16,6 +16,8 @@ interface ActiveConnection {
 }
 
 export interface PeerConnectionContext {
+  /** 访客连接的可用域白名单；账号成员为 undefined。 */
+  grantScope?: string[]
   peerIdentityKey?: string
   sameLinkIpv6Endpoints?: AuthenticatedPeerChannel['sameLinkIpv6Endpoints']
   lanWebAddress?: AuthenticatedPeerChannel['lanWebAddress']
@@ -94,7 +96,7 @@ export class ConnectionController {
     await Promise.all(replaced.map(connection => this.disconnect(connection, 'CONNECTION_REPLACED')))
 
     const router = this.createRouter(
-      { connectionId, peerDeviceId: channel.peerDeviceId, peerIdentityKey: channel.peerIdentityKey, memberRelayUpload: () => channel.memberRelayUpload === true, transportMode: () => channel.mode, sameLinkIpv6Endpoints: channel.sameLinkIpv6Endpoints?.bind(channel), lanWebAddress: channel.lanWebAddress?.bind(channel), createTransportUpgradeHost: channel.createTransportUpgradeHost?.bind(channel) },
+      { connectionId, peerDeviceId: channel.peerDeviceId, ...(channel.grantScope === undefined ? {} : { grantScope: channel.grantScope }), peerIdentityKey: channel.peerIdentityKey, memberRelayUpload: () => channel.memberRelayUpload === true, transportMode: () => channel.mode, sameLinkIpv6Endpoints: channel.sameLinkIpv6Endpoints?.bind(channel), lanWebAddress: channel.lanWebAddress?.bind(channel), createTransportUpgradeHost: channel.createTransportUpgradeHost?.bind(channel) },
       message => this.sendTo(connectionId, channel, message),
     )
     const connection: ActiveConnection = {

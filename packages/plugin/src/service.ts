@@ -302,6 +302,7 @@ export class HostPluginRuntime {
           context.connectionId,
           event => send(createEvent('attention.follow.event', event)),
         ),
+        context.grantScope,
       )
     }, this.logger)
     if (config.serverUrl !== undefined) {

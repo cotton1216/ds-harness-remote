@@ -43,7 +43,7 @@ export interface GatewayOptions extends GatewayTimingOptions {
 type ConnectionState = 'awaiting_hello' | 'authenticated' | 'closing' | 'closed'
 
 type Peer = { ws: WebSocket; id: string; role: 'host' | 'client'; capabilities: string[]; version: string; lastPong: number; pendingNonces: string[]; evictedTombstoneUntil?: number }
-type Link = { id: string; host: string; client: string; stage: 'pending' | 'accepted' | 'handshake' | 'ready'; created: number; counters: Map<string, number>; preferredTransports: TransportName[]; iceCandidates: number }
+type Link = { id: string; host: string; client: string; stage: 'pending' | 'accepted' | 'handshake' | 'ready'; created: number; counters: Map<string, number>; preferredTransports: TransportName[]; iceCandidates: number; authorization?: 'account' | 'guest'; grantScope?: string[] }
 type DroppedLink = { host: string; client: string; expiresAt: number; droppedFrames: number }
 type HostAttentionState = { digest?: AttentionDigest; lastRevision: number; tokens: number; lastRefillAt: number }
 
@@ -569,7 +569,11 @@ export class Gateway {
         this.disconnect(candidateHost.id, 'CONNECTION_FAILED')
       }
       const accountId = this.store.get(peer.id).accountId
-      if (!this.store.owns(request.hostDeviceId, accountId)) throw new ApiError('MEMBERSHIP_REQUIRED')
+      // 访客只允许连接签发它的那台 host；账号成员维持同账号校验。
+      const guestOf = this.store.guestOf(peer.id)
+      if (guestOf !== undefined) {
+        if (guestOf !== request.hostDeviceId || !this.store.guestMayLink(peer.id, request.hostDeviceId)) throw new ApiError('MEMBERSHIP_REQUIRED')
+      } else if (!this.store.owns(request.hostDeviceId, accountId)) throw new ApiError('MEMBERSHIP_REQUIRED')
       const host = this.peers.get(request.hostDeviceId)
       if (!host || host.role !== 'host') { this.send(peer, createControlFrame('error', { code: 'HOST_OFFLINE', message: 'Host is offline.', retryable: true })); return }
       this.store.get(host.id)
@@ -591,13 +595,17 @@ export class Gateway {
         counters: new Map(),
         preferredTransports,
         iceCandidates: 0,
+        ...(guestOf === undefined
+          ? {}
+          : { authorization: 'guest' as const, grantScope: this.store.guestScope(peer.id) }),
       }
       this.links.set(link.id, link)
       this.send(host, createControlFrame('connect.incoming', {
         connectionId: link.id,
         clientDeviceId: peer.id,
         clientIdentityKey: this.store.get(peer.id).descriptor.identityKey,
-        authorization: 'account',
+        authorization: link.authorization ?? 'account',
+        ...(link.grantScope === undefined ? {} : { grantScope: link.grantScope }),
         preferredTransports: link.preferredTransports,
       }))
       return
@@ -612,7 +620,10 @@ export class Gateway {
     const otherId = peer.id === link.host ? link.client : link.host
     const other = this.peers.get(otherId)
     const accountId = this.store.get(peer.id).accountId
-    if (!this.store.owns(link.host, accountId) || !this.store.owns(link.client, accountId)) throw new ApiError('MEMBERSHIP_REQUIRED')
+    const guestOf = this.store.guestOf(peer.id)
+    if (guestOf !== undefined) {
+      if (guestOf !== link.host) throw new ApiError('MEMBERSHIP_REQUIRED')
+    } else if (!this.store.owns(link.host, accountId) || !this.store.owns(link.client, accountId)) throw new ApiError('MEMBERSHIP_REQUIRED')
     this.store.get(otherId)
     if (!other) throw new ApiError('CONNECTION_FAILED')
     if (frame.type === 'connect.accepted' || frame.type === 'connect.rejected') {

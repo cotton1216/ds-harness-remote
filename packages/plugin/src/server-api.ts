@@ -71,6 +71,8 @@ export interface ServerHostDevice {
 export interface AuthorizedPeerDevice extends ServerHostDevice {
   role: 'host' | 'client'
   identityKey: string
+  /** 访客设备：只被允许连接 guest.hostDeviceId，且只能在 guest.scope 内使用。 */
+  guest?: { hostDeviceId: string; scope: string[]; expiresAt: number }
 }
 
 export interface DshWebRequest {
@@ -1097,7 +1099,18 @@ function parseAuthorizedPeer(value: unknown): AuthorizedPeerDevice {
     membershipId: item.membershipId,
     ...(typeof item.online === 'boolean' ? { online: item.online } : {}),
     ...(typeof item.lastSeenAt === 'number' && Number.isSafeInteger(item.lastSeenAt) ? { lastSeenAt: item.lastSeenAt } : {}),
+    ...(parseGuestGrant(item.guest) === undefined ? {} : { guest: parseGuestGrant(item.guest) }),
   }
+}
+
+function parseGuestGrant(value: unknown): AuthorizedPeerDevice['guest'] | undefined {
+  if (value === undefined) return undefined
+  const item = requireRecord(value, 'guest grant')
+  if (typeof item.hostDeviceId !== 'string' || item.hostDeviceId.length === 0
+    || !Array.isArray(item.scope) || typeof item.expiresAt !== 'number' || !Number.isSafeInteger(item.expiresAt)) {
+    throw new ServerApiError('INVALID_MESSAGE', 'The Server returned invalid guest grant data.', false)
+  }
+  return { hostDeviceId: item.hostDeviceId, scope: item.scope.filter((entry): entry is string => typeof entry === 'string'), expiresAt: item.expiresAt }
 }
 
 function parseIceServer(value: unknown): RtcIceServer {

@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
 import { z } from 'zod'
 import { MAX_DEVICE_NAME_LENGTH, accountDeviceDescriptorSchema, deviceRegistrationRequestSchema, deviceRefreshRequestSchema, parseWireJson, PROTOCOL_VERSION } from '@dsh-remote/protocol'
-import { ApiError, Store, hash, secret, validateAccounts, type AccountConfig } from './store.js'
+import { ApiError, Store, hash, secret, validateAccounts, type AccountConfig, type SavedDevice } from './store.js'
 import { IamError, iamLogin, iamProfile, type IamConfig, type IamIdentity, type IamUser } from './iam.js'
 import { OidcError, oidcAuthorizeEndpoint, oidcConfigFromEnv, oidcIdentityFromCode, type OidcConfig } from './iam-oidc.js'
 import {
@@ -286,6 +286,17 @@ export function createRemoteServer(config: Config) {
    * new one (the desktop can mint a code for a phone, or vice versa).
    */
   const registrationCodes = new Map<string, { accountId: string; expires: number }>()
+  /**
+   * 访客码：只由某台 host 设备签发，兑换后只允许连这台 host，且权限限定在 scope 内。
+   * 与账号注册码不同，它不把人并入账号，只建立一条受限的 host→guest 授权。
+   */
+  const guestCodes = new Map<string, {
+    hostDeviceId: string
+    accountId: string
+    scope: string[]
+    expires: number
+    usesLeft: number
+  }>()
   const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   /**
    * Pairing-code lifetime. Longer codes are more forgiving for someone walking
@@ -411,14 +422,44 @@ export function createRemoteServer(config: Config) {
     registrationCodes.delete(code)
     return entry.accountId
   }
-  /** Who may mint a pairing code: an account session or an already-authorized device. */
-  function codeIssuerAccount(req: IncomingMessage): string {
-    const bearer = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : undefined
-    if (bearer === undefined) throw new ApiError('AUTH_REQUIRED', 401)
-    // 设备令牌与会话令牌互不通用，先按设备校验，失败再按会话校验。
-    try { return store.authenticate(bearer).accountId } catch { /* 不是设备令牌，下面按账号会话处理 */ }
-    try { return accountAuth(req).accountId } catch { /* 两种都不是 */ }
-    throw new ApiError('AUTH_REQUIRED', 401)
+  const GUEST_SCOPES = new Set(['codex'])
+  /**
+   * 生成访客码。签发方必须是 host 设备本身，scope 限定在白名单里，
+   * 兑换次数有上限，过期即失效——它授权的是「连哪台主机、能用哪个域」，不是账号成员身份。
+   */
+  function issueGuestCode(host: SavedDevice, request: { scope?: unknown; ttlMs?: unknown; maxUses?: unknown }): { code: string; expiresAt: number; scope: string[]; maxUses: number } {
+    if (host.descriptor.role !== 'host') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+    const scope = Array.isArray(request.scope) && request.scope.length > 0
+      ? [...new Set(request.scope.filter((item): item is string => typeof item === 'string' && GUEST_SCOPES.has(item)))]
+      : ['codex']
+    if (scope.length === 0) throw new ApiError('INVALID_MESSAGE', 400)
+    const rawTtl = Number(request.ttlMs)
+    const ttl = Number.isSafeInteger(rawTtl) && rawTtl > 0 ? Math.min(Math.max(rawTtl, 60_000), 7 * 24 * 3600_000) : 10 * 60_000
+    const rawUses = Number(request.maxUses)
+    const maxUses = Number.isSafeInteger(rawUses) && rawUses > 0 ? Math.min(rawUses, 32) : 1
+    for (const [key, entry] of guestCodes) if (entry.expires <= Date.now() || entry.usesLeft <= 0) guestCodes.delete(key)
+    if (guestCodes.size >= 64) throw new ApiError('RATE_LIMITED', 429)
+    const normalize = (raw: string): string => [...raw].map(ch => CODE_ALPHABET[ch.charCodeAt(0) % CODE_ALPHABET.length]!).join('')
+    let code = ''
+    do {
+      const body = normalize(randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase())
+      code = `${body.slice(0, 4)}-${body.slice(4, 8)}`
+    } while (guestCodes.has(code) || registrationCodes.has(code))
+    const expiresAt = Date.now() + ttl
+    guestCodes.set(code, { hostDeviceId: host.descriptor.deviceId, accountId: host.accountId, scope, expires: expiresAt, usesLeft: maxUses })
+    return { code, expiresAt, scope, maxUses }
+  }
+  function redeemGuestCode(raw: string): { hostDeviceId: string; scope: string[]; expiresAt: number } {
+    const code = raw.trim().toUpperCase()
+    const entry = guestCodes.get(code)
+    if (!entry || entry.expires <= Date.now() || entry.usesLeft <= 0) throw new ApiError('AUTH_INVALID', 401)
+    entry.usesLeft -= 1
+    if (entry.usesLeft <= 0) guestCodes.delete(code)
+    return { hostDeviceId: entry.hostDeviceId, scope: entry.scope, expiresAt: entry.expires }
+  }
+  /** 访客令牌只能读连接主机所需的信息，任何账号管理动作一律拒绝。 */
+  function rejectGuest(source: SavedDevice): void {
+    if (source.guestOf !== undefined) throw new ApiError('MEMBERSHIP_REQUIRED', 403)
   }
   function deviceAuth(req: IncomingMessage) {
     if (!req.headers.authorization?.startsWith('Bearer ')) throw new ApiError('AUTH_REQUIRED', 401)
@@ -472,6 +513,9 @@ export function createRemoteServer(config: Config) {
       membershipId: `account:${d.accountId.slice(0, 16)}`,
       online: gateway.peers.has(d.descriptor.deviceId),
       lastSeenAt: d.lastSeenAt,
+      ...(d.guestOf === undefined ? {} : {
+        guest: { hostDeviceId: d.guestOf, scope: d.guestScope ?? [], expiresAt: d.guestExpiresAt ?? 0 },
+      }),
       ...(attentionDigest !== undefined ? { attentionDigest } : {}),
     }
   }
@@ -654,7 +698,49 @@ export function createRemoteServer(config: Config) {
     // 但这台设备本来就属于该账号，它有权再拉一台设备进来。
     if (method === 'POST' && path === '/api/v1/account/registration-codes') {
       rate(`code:${client}`, 10)
-      json(res, 200, issueRegistrationCode(codeIssuerAccount(req))); return
+      // 账号会话（Web 管理台）或非访客设备令牌都能发码；访客不允许把别人拉进账号。
+      const bearer = req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : undefined
+      if (bearer !== undefined) {
+        // Bearer 既可能是设备令牌，也可能是登录会话令牌；前者还要排除访客。
+        try {
+          const issuer = store.authenticate(bearer)
+          rejectGuest(issuer)
+          json(res, 200, issueRegistrationCode(issuer.accountId)); return
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.status !== 401) throw error
+        }
+      }
+      json(res, 200, issueRegistrationCode(accountAuth(req).accountId)); return
+    }
+    // 访客码只由 host 设备签发：绑定这台主机、限定域与有效期，不把人加进账号。
+    if (method === 'POST' && path === '/api/v1/account/guest-codes') {
+      rate(`guest-code:${client}`, 10)
+      const issuer = deviceAuth(req)
+      rejectGuest(issuer)
+      const request = z.object({
+        scope: z.array(z.string()).max(4).optional(),
+        ttlMs: z.number().optional(),
+        maxUses: z.number().optional(),
+      }).strict().parse(await body(req))
+      json(res, 200, issueGuestCode(issuer, request)); return
+    }
+    if (method === 'GET' && path === '/api/v1/account/guests') {
+      const issuer = deviceAuth(req)
+      rejectGuest(issuer)
+      if (issuer.descriptor.role !== 'host') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+      const items = store.guestsOfHost(issuer.descriptor.deviceId).map(id => descriptor(store.get(id)))
+      json(res, 200, { items }); return
+    }
+    const guestMatch = /^\/api\/v1\/account\/guests\/([^/]+)$/.exec(path)
+    if (method === 'DELETE' && guestMatch) {
+      const issuer = deviceAuth(req)
+      rejectGuest(issuer)
+      if (issuer.descriptor.role !== 'host') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+      const targetId = guestMatch[1]!
+      const target = store.getOwned(targetId, issuer.accountId)
+      if (target.guestOf !== issuer.descriptor.deviceId) throw new ApiError('DEVICE_NOT_FOUND', 404)
+      store.revoke(targetId)
+      json(res, 200, { status: 'revoked' }); return
     }
     // 协议既有端点：插件/客户端本来就会调它，只是上游服务端没实现。
     if (method === 'POST' && path === '/api/v1/devices/register-with-code') {
@@ -662,8 +748,32 @@ export function createRemoteServer(config: Config) {
       const request = z.object({
         v: z.literal(PROTOCOL_VERSION), code: z.string().min(1).max(32), device: accountDeviceDescriptorSchema,
       }).strict().parse(await body(req))
-      const accountId = redeemRegistrationCode(request.code)
-      json(res, 200, store.register(request.device, store.accountName(accountId))); return
+      // 同一个输入框既支持账号注册码，也支持访客码：客户端不必区分码的种类。
+      try {
+        const accountId = redeemRegistrationCode(request.code)
+        json(res, 200, store.register(request.device, store.accountName(accountId))); return
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 401) throw error
+      }
+      const grant = redeemGuestCode(request.code)
+      const tokens = store.registerGuest(request.device, grant.hostDeviceId, grant.scope, grant.expiresAt)
+      json(res, 200, {
+        ...tokens,
+        guest: { hostDeviceId: grant.hostDeviceId, scope: grant.scope, expiresAt: grant.expiresAt },
+      }); return
+    }
+    // 访客码兑换：只建立「guest 设备 → 指定 host」的受限授权，不并入账号。
+    if (method === 'POST' && path === '/api/v1/devices/register-with-guest-code') {
+      rate(`guest-redeem:${client}`, 20)
+      const request = z.object({
+        v: z.literal(PROTOCOL_VERSION), code: z.string().min(1).max(32), device: accountDeviceDescriptorSchema,
+      }).strict().parse(await body(req))
+      const grant = redeemGuestCode(request.code)
+      const tokens = store.registerGuest(request.device, grant.hostDeviceId, grant.scope, grant.expiresAt)
+      json(res, 200, {
+        ...tokens,
+        guest: { hostDeviceId: grant.hostDeviceId, scope: grant.scope, expiresAt: grant.expiresAt },
+      }); return
     }
     const accountDeviceMatch = /^\/api\/v1\/account\/devices\/([^/]+)$/.exec(path)
     if (method === 'PATCH' && accountDeviceMatch) {
@@ -673,6 +783,7 @@ export function createRemoteServer(config: Config) {
         accountId = accountAuth(req).accountId
       } catch {
         const source = deviceAuth(req)
+        rejectGuest(source)
         if (source.descriptor.role !== 'client') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
         accountId = source.accountId
       }
@@ -694,6 +805,7 @@ export function createRemoteServer(config: Config) {
         // 无任何凭据仍是「需要登录」；有设备令牌才走手机通道的校验。
         if (!req.headers.authorization?.startsWith('Bearer ')) throw new ApiError('ACCOUNT_AUTH_REQUIRED', 401)
         const source = deviceAuth(req)
+        rejectGuest(source)
         if (source.descriptor.role !== 'client') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
         accountId = source.accountId
         viaAccountSession = false
@@ -705,6 +817,7 @@ export function createRemoteServer(config: Config) {
     }
     if (method === 'POST' && (path === '/api/v1/devices/register' || path === '/api/v1/devices/register-owned-role')) {
       const source = path.endsWith('register-owned-role') ? deviceAuth(req) : undefined
+      if (source) rejectGuest(source)
       const account = source ? store.accountName(source.accountId) : accountAuth(req).account
       const { device } = deviceRegistrationRequestSchema.parse(await body(req))
       if (source && (source.descriptor.deviceId === device.deviceId || source.descriptor.role === device.role)) throw new ApiError('INVALID_MESSAGE', 409)
@@ -728,6 +841,15 @@ export function createRemoteServer(config: Config) {
     if (method === 'GET' && path === '/api/v1/devices') {
       const source = deviceAuth(req)
       if (source.descriptor.role !== 'client') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+      // 访客只看见它被授权的那台主机，看不到账号里的其它主机。
+      const guestHost = store.guestOf(source.descriptor.deviceId)
+      if (guestHost !== undefined) {
+        const host = store.get(guestHost)
+        json(res, 200, {
+          items: [(({ identityKey: _key, ...item }) => item)(descriptor(host))],
+          nextCursor: null,
+        }); return
+      }
       const page = store.page(store.accountName(source.accountId), 'host', paginationCursor(requestUrl), paginationLimit(requestUrl))
       const items = page.items.map(d => {
         const { identityKey: _key, ...item } = descriptor(d)

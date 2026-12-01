@@ -484,7 +484,10 @@ export interface ConnectIncomingPayload {
   connectionId: string
   clientDeviceId: string
   clientIdentityKey: string
-  authorization: 'account'
+  /** account = 同账号成员；guest = 持访客码、仅限 getGrantHost 与 grantScope。 */
+  authorization: 'account' | 'guest'
+  /** 访客连接可用的域白名单（如 ['codex']）；账号成员不带该字段。 */
+  grantScope?: string[]
   preferredTransports: Array<'lan' | 'p2p' | 'turn' | 'relay'>
   /** Optional independent Relay data-plane assignment. */
   relayEndpoint?: string
@@ -1303,7 +1306,8 @@ export const connectIncomingPayloadSchema = z.object({
   connectionId: z.string().min(1),
   clientDeviceId: z.string().min(1),
   clientIdentityKey: identityKeySchema,
-  authorization: z.literal('account'),
+  authorization: z.enum(['account', 'guest']),
+  grantScope: z.array(z.string().min(1).max(32)).max(8).optional(),
   preferredTransports: z.array(z.unknown()).min(1).max(MAX_PREFERRED_TRANSPORT_ENTRIES).pipe(
     z.array(transportEnum),
   ),
