@@ -2019,6 +2019,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           searchQuery={botSearchQuery}
           onSearchChange={setBotSearchQuery}
           showSearch={showBotSearch}
+          onOpenHostSwitcher={onOpenHostSwitcher}
           onSelectBot={id => {
             saveHostMode(hostScope, 'bot')
             onBotModeChange?.(true)
