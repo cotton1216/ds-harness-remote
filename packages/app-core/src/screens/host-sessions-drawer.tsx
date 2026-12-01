@@ -1848,7 +1848,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   )
 
   const hostStatusDotColor = connectionPhase === 'connected'
-    ? colors.success
+    ? colors.onlineDot
     : connectionPhase === 'connecting' || connectionPhase === 'reconnecting'
       ? colors.warning
       : colors.disabled
@@ -3411,7 +3411,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     renameConfirmText: {
       ...type.small,
-      color: colors.white,
+      color: colors.onPrimary ?? colors.white,
       fontWeight: '600',
     },
     btnDisabled: {

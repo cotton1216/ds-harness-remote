@@ -15,7 +15,7 @@ import {
 } from 'react-native'
 import { BlurTargetView, BlurView } from 'expo-blur'
 import { AlertCircle, ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, RefreshCw, WifiOff, type LucideIcon } from 'lucide-react-native'
-import { floatingShadow, radius, spacing, type } from './theme'
+import { floatingShadow, hexToRgba, radius, spacing, type } from './theme'
 import { androidRipple, continuousRadius, elevationStyle, monoFontFamily } from './platform-style'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme, type ThemeColors } from './theme-context'
@@ -71,7 +71,7 @@ const FloatingChipContext = createContext(false)
 
 /** Frosted backdrop shared by overlaid headers inside `BlurHeaderFrame`. */
 export function HeaderBlurBackdrop() {
-  const { scheme } = useTheme()
+  const { colors, scheme } = useTheme()
   const blurTarget = useContext(HeaderBlurTargetContext)
   if (blurTarget === undefined) return null
   return (
@@ -87,7 +87,7 @@ export function HeaderBlurBackdrop() {
       <View
         style={[
           StyleSheet.absoluteFill,
-          { backgroundColor: scheme === 'dark' ? 'rgba(11, 13, 17, 0.72)' : 'rgba(248, 248, 248, 0.85)' },
+          { backgroundColor: hexToRgba(colors.background, scheme === 'dark' ? 0.76 : 0.86) },
         ]}
         pointerEvents="none"
       />
@@ -204,7 +204,7 @@ export function TopBar({
         <View
           style={[
             StyleSheet.absoluteFill,
-            { backgroundColor: scheme === 'dark' ? 'rgba(11, 13, 17, 0.72)' : 'rgba(248, 248, 248, 0.85)' }
+            { backgroundColor: hexToRgba(colors.background, scheme === 'dark' ? 0.76 : 0.86) }
           ]}
           pointerEvents="none"
         />
@@ -350,24 +350,26 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
   label: string
   onPress: () => void
   icon?: LucideIcon
-  variant?: 'primary' | 'secondary' | 'danger' | 'quiet' | 'inverse'
+  variant?: 'primary' | 'secondary' | 'tinted' | 'danger' | 'quiet' | 'inverse'
   loading?: boolean
   disabled?: boolean
 }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const isDisabled = disabled || loading
-  const variantStyle =
-    variant === 'primary' ? styles.buttonPrimary
-      : variant === 'secondary' ? styles.buttonSecondary
-        : variant === 'danger' ? styles.buttonDanger
-          : variant === 'inverse' ? styles.buttonInverse
-            : styles.buttonQuiet
+  const variantStyle = {
+    primary: styles.buttonPrimary,
+    secondary: styles.buttonSecondary,
+    tinted: styles.buttonTinted,
+    danger: styles.buttonDanger,
+    inverse: styles.buttonInverse,
+    quiet: styles.buttonQuiet,
+  }[variant]
   const foregroundColor =
     variant === 'inverse' ? colors.onInverse
       : variant === 'primary' ? (colors.onPrimary ?? colors.white)
-        : variant === 'danger' ? colors.white
-          : colors.ink
+        : variant === 'danger' ? (colors.onDanger ?? colors.white)
+          : variant === 'tinted' ? colors.primary : colors.ink
   return (
     <Pressable
       accessibilityRole="button"
@@ -386,7 +388,7 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
       {loading
         ? <ActivityIndicator size="small" color={foregroundColor} />
         : Icon !== undefined && <Icon size={19} color={foregroundColor} />}
-      <Text style={[styles.buttonText, variant === 'primary' && styles.buttonTextPrimary, variant === 'danger' && styles.buttonTextOnColor, variant === 'inverse' && { color: colors.onInverse }]}>{label}</Text>
+      <Text style={[styles.buttonText, { color: foregroundColor }]}>{label}</Text>
     </Pressable>
   )
 }
@@ -420,7 +422,7 @@ export function StatusBadge({ status, label }: {
   const badge = statusBadgeStyles(colors)[status]
   return (
     <View style={[styles.badge, { backgroundColor: badge.background }]} accessibilityLabel={label ?? badge.label}>
-      <View style={[styles.badgeDot, { backgroundColor: badge.foreground }]} />
+      <View style={[styles.badgeDot, { backgroundColor: status === 'online' ? colors.onlineDot : badge.foreground }]} />
       <Text style={[styles.badgeText, { color: badge.foreground }]}>{label ?? badge.label}</Text>
     </View>
   )
@@ -737,13 +739,13 @@ function createStyles(colors: ThemeColors) {
     iconButtonFilledPressed: { backgroundColor: colors.primaryPressed },
     button: { minHeight: 50, paddingHorizontal: spacing.xl, ...continuousRadius(radius.pill), flexDirection: 'row', gap: spacing.xs, alignItems: 'center', justifyContent: 'center' },
     buttonPrimary: { backgroundColor: colors.primary },
+    buttonTinted: { backgroundColor: colors.primarySoft },
     buttonSecondary: { backgroundColor: colors.surfaceStrong },
     buttonDanger: { backgroundColor: colors.danger },
     buttonQuiet: { backgroundColor: 'transparent' },
     buttonInverse: { backgroundColor: colors.inverse },
     buttonPressed: { opacity: 0.82 },
     buttonText: { ...type.bodyStrong, color: colors.ink },
-    buttonTextPrimary: { color: colors.onPrimary ?? colors.white },
     buttonTextOnColor: { color: colors.white },
     disabled: { opacity: 0.52 },
     field: { gap: 7 },

@@ -1470,7 +1470,7 @@ export function AutomationTasksModal({
                   hitSlop={8}
                   style={[styles.headerBtn, styles.headerBtnPrimary]}
                 >
-                  <Plus size={20} color={colors.white} />
+                  <Plus size={20} color={colors.onPrimary ?? colors.white} />
                 </Pressable>
               </View>
             </View>
@@ -1673,7 +1673,7 @@ function createStyles(colors: ThemeColors) {
       borderWidth: 0,
       gap: 4,
     },
-    newBtnText: { ...type.smallStrong, color: colors.white },
+    newBtnText: { ...type.smallStrong, color: colors.onPrimary ?? colors.white },
     headerBtnPrimary: {
       backgroundColor: colors.primary,
     },
@@ -1921,7 +1921,7 @@ function createStyles(colors: ThemeColors) {
       paddingVertical: 4,
       borderRadius: radius.pill,
     },
-    errorRetryBtnText: { ...type.caption, color: colors.white, fontWeight: '600' },
+    errorRetryBtnText: { ...type.caption, color: colors.onDanger ?? colors.white, fontWeight: '600' },
     formContainer: {
       padding: spacing.md,
       paddingBottom: 120,
@@ -2349,7 +2349,7 @@ function createStyles(colors: ThemeColors) {
       maxWidth: 160,
     },
     sessionPillTextActive: {
-      color: colors.white,
+      color: colors.onPrimary ?? colors.white,
       fontWeight: '600',
     },
     kindSelectorRow: {
@@ -2380,7 +2380,7 @@ function createStyles(colors: ThemeColors) {
       color: colors.muted,
     },
     kindPillTextActive: {
-      color: colors.white,
+      color: colors.onPrimary ?? colors.white,
       fontWeight: '600',
     },
     timingDetailBox: {
@@ -2413,7 +2413,7 @@ function createStyles(colors: ThemeColors) {
       fontWeight: '600',
     },
     timeChipTextActive: {
-      color: colors.white,
+      color: colors.onPrimary ?? colors.white,
     },
     timeInput: {
       backgroundColor: colors.card,
@@ -2452,7 +2452,7 @@ function createStyles(colors: ThemeColors) {
       color: colors.muted,
     },
     weekdayCircleTextActive: {
-      color: colors.white,
+      color: colors.onPrimary ?? colors.white,
     },
     submitFormBtn: {
       backgroundColor: colors.primary,
@@ -2465,7 +2465,7 @@ function createStyles(colors: ThemeColors) {
     },
     submitFormBtnText: {
       ...type.bodyStrong,
-      color: colors.white,
+      color: colors.onPrimary ?? colors.white,
     },
   })
 }
