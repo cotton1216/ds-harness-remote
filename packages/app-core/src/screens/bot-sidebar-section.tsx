@@ -16,9 +16,11 @@ import {
   AlignLeft,
   ArrowLeftRight,
   Bot,
+  Laptop,
   Check,
   ChevronDown,
   ChevronUp,
+  ChevronRight,
   CircleAlert,
   Copy,
   CopyPlus,
@@ -195,6 +197,7 @@ export function BotSidebarSection({
   searchQuery,
   onSearchChange,
   onSelectBot,
+  onOpenHostSwitcher,
 }: {
   refreshing?: boolean
   onRefresh?: () => void
@@ -202,6 +205,8 @@ export function BotSidebarSection({
   onSearchChange: (q: string) => void
   showSearch?: boolean
   onSelectBot: (id: string) => void
+  /** Opens the Host switcher; the Bot tab otherwise needs the Agent tab first. */
+  onOpenHostSwitcher?: () => void
 }) {
   const { colors, scheme } = useTheme()
   const styles = useThemedStyles(createStyles)
@@ -216,6 +221,8 @@ export function BotSidebarSection({
   const perform = useBotTeamStore(store => store.perform)
   const setEditor = useBotTeamStore(store => store.setEditor)
   const setContextMenu = useBotTeamStore(store => store.setContextMenu)
+  const selectedDevice = useAppStore(store => store.selectedDevice)
+  const connectionPhase = useAppStore(store => store.connection.phase)
 
   const [filter, setFilter] = useState<RosterFilter>('all')
   const [filterMenuOpen, setFilterMenuOpen] = useState(false)
@@ -393,6 +400,27 @@ export function BotSidebarSection({
             <Plus size={19} color={colors.ink} strokeWidth={2.1} />
           </Pressable>
         </View>
+      )}
+
+      {selectedDevice !== undefined && onOpenHostSwitcher !== undefined && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={s.remoteHosts.switchTitle}
+          onPress={onOpenHostSwitcher}
+          style={({ pressed }) => [styles.hostRow, pressed && styles.pressedFade]}
+        >
+          <View style={[styles.hostIcon, { backgroundColor: filterPillBg }]}>
+            <Laptop size={15} color={colors.ink} strokeWidth={2} />
+          </View>
+          <Text numberOfLines={1} style={styles.hostName}>{selectedDevice.name}</Text>
+          <View style={[styles.hostDot, { backgroundColor: connectionPhase === 'connected' ? colors.success : colors.muted }]} />
+          <Text style={styles.hostState}>
+            {connectionPhase === 'connected' ? s.status.online : connectionPhase === 'connecting' || connectionPhase === 'reconnecting' ? s.status.waiting : s.status.offline}
+          </Text>
+          <View style={styles.hostSpacer} />
+          <Text style={styles.hostSwitch}>{s.remoteHosts.switchTitle}</Text>
+          <ChevronRight size={14} color={colors.muted} />
+        </Pressable>
       )}
 
       <ScrollView
@@ -1118,6 +1146,23 @@ function DsBotInstallCopyRow({ label, value }: { label: string; value: string })
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
+    hostRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginHorizontal: spacing.md,
+      marginBottom: spacing.xs,
+      paddingVertical: 9,
+      paddingHorizontal: 12,
+      borderRadius: radius.md,
+      backgroundColor: colors.grouped,
+    },
+    hostIcon: { width: 24, height: 24, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+    hostName: { ...type.caption, color: colors.ink, flexShrink: 1 },
+    hostDot: { width: 6, height: 6, borderRadius: 3 },
+    hostState: { ...type.caption, color: colors.muted },
+    hostSpacer: { flex: 1 },
+    hostSwitch: { ...type.caption, color: colors.primary },
     container: {
       flex: 1,
     },

@@ -478,6 +478,7 @@ export function BotModeScreen({
               searchQuery={rosterSearch}
               onSearchChange={setRosterSearch}
               onSelectBot={id => handleSelect(id)}
+              onOpenHostSwitcher={onOpenHostSwitcher}
             />
           ) : (
             <Animated.View style={[styles.flex, { opacity: fadeOpacity, transform: [{ translateX: slideX }] }]}>
