@@ -14,7 +14,7 @@ import { ChatAppearanceScreen } from './src/screens/chat-appearance-screen'
 import { ConnectionScreen, DeviceDetailScreen } from './src/screens/device-screens'
 import { HostSwitcherSheet } from './src/screens/host-switcher-sheet'
 import { RemoteHostsScreen } from './src/screens/remote-hosts-screen'
-import { AboutScreen, DiagnosticsScreen, HomeActionsMenu, ServerSetupScreen, SettingsScreen, openMembershipPlan, useStartupUpdateCheck } from './src/screens/setup-screens'
+import { AboutScreen, DiagnosticsScreen, HomeActionsMenu, ServerSetupScreen, SettingsScreen, useStartupUpdateCheck } from './src/screens/setup-screens'
 import { stopConnectionRecovery, useAppStore } from './src/state/store'
 import { useAttentionStore } from './src/state/attention-store'
 import { useBotTeamStore } from './src/state/bot-store'
@@ -837,7 +837,6 @@ function AppNavigator() {
             device={entryDevice}
             onBack={pop}
             onConnect={() => replace({ name: 'connecting', deviceId: entryDevice.deviceId })}
-            onOpenMembershipPlan={openMembershipPlan}
             onWorkspaces={goHomeChat}
           />
         )

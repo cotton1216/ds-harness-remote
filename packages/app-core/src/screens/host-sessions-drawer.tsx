@@ -52,7 +52,7 @@ import { appProductName, botProductName } from '../lib/brand'
 import { BrandMark } from '../ui/brand-mark'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAppStore } from '../state/store'
-import { selectCustomAcpBackends, selectKnownMember } from '../state/store-state'
+import { selectCustomAcpBackends } from '../state/store-state'
 import { dispatchSessionCatalogCommand } from '../state/session-catalog-commands'
 import { isKnownBotSessionId, useBotTeamStore } from '../state/bot-store'
 import type { AgentBackend, RemoteSession, WorkspaceView } from '../types'
@@ -95,7 +95,7 @@ import { createStoreGate, shouldAllowDrawerClose, useStoreGateSelector, type Sto
 import { buildTreeSections, applyManualOrder, reorderSessionIds } from '../lib/workspace-tree'
 import { isDrawerHostHidden } from './bot/popover-menu'
 import { BotModalsGate, BotSidebarSection, useBotTeamLoad } from './bot-sidebar-section'
-import { HomeActionsMenu, openMembershipPlan } from './setup-screens'
+import { HomeActionsMenu } from './setup-screens'
 import { createModalActionQueue } from './chat/modal-action-queue'
 import { usePickerListMaxHeight } from './chat/modal'
 import { SessionContextMenuModal } from './session-context-menu-modal'
@@ -579,7 +579,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
 }: HostSessionsDrawerBodyProps) {
   const language = useStoreGateSelector(useAppStore, state => state.language, gate)
   const deviceId = useStoreGateSelector(useAppStore, state => state.selectedDevice?.deviceId, gate)
-  const membershipLinkHidden = useStoreGateSelector(useAppStore, state => !!state.membershipLinkHiddenUntil || selectKnownMember(state), gate)
   const deviceName = useStoreGateSelector(useAppStore, state => state.selectedDevice?.name, gate)
   const platform = useStoreGateSelector(useAppStore, state => state.selectedDevice?.platform, gate)
   const connectionPhase = useStoreGateSelector(useAppStore, state => state.connection.phase, gate)
@@ -1907,17 +1906,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
             <BrandMark size={26} />
             <Text style={styles.brandTitle} numberOfLines={1}>{appProductName}</Text>
           </Pressable>
-          {!membershipLinkHidden && <>
-            <Pressable accessibilityRole="link" onPress={() => void openMembershipPlan()}
-              style={({ pressed }) => [styles.membershipLink, pressed && styles.pressedFade]}>
-              <Text numberOfLines={1} style={styles.membershipText}>{strings.settings.membership.plan}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={strings.settings.membership.hideLink}
-              onPress={() => void useAppStore.getState().hideMembershipLink().catch(() => setGroupStorageError(strings.comfort.cacheSaveFailed))}
-              style={({ pressed }) => [styles.dismissMembership, pressed && styles.pressedFade]}>
-              <X size={13} color={colors.muted} />
-            </Pressable>
-          </>}
         </View>
         <View style={styles.brandRight}>
           {onOpenSettings !== undefined && (
@@ -3053,9 +3041,6 @@ const createStyles = (colors: ThemeColors) =>
       paddingBottom: spacing.md,
     },
     brandGroup: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0, marginRight: spacing.sm },
-    membershipLink: { maxWidth: '45%', minHeight: 36, justifyContent: 'center' },
-    dismissMembership: { width: 32, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
-    membershipText: { ...type.smallStrong, color: colors.primary },
     brandLeft: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0, marginRight: spacing.sm, gap: 8 },
     brandTitle: { ...type.heading, fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, flexShrink: 1 },
     brandRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
@@ -3160,12 +3145,13 @@ const createStyles = (colors: ThemeColors) =>
     hostFooterBar: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.xs,
+      gap: spacing.sm,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.separator,
       backgroundColor: 'transparent',
       paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.lg + spacing.xs,
     },
     hostFooterLeft: {
       flexDirection: 'row',
@@ -3177,8 +3163,8 @@ const createStyles = (colors: ThemeColors) =>
       overflow: 'hidden',
     },
     hostFooterIcon: {
-      width: 36,
-      height: 36,
+      width: 46,
+      height: 46,
       alignItems: 'center',
       justifyContent: 'center',
       borderRightWidth: StyleSheet.hairlineWidth,
@@ -3187,7 +3173,7 @@ const createStyles = (colors: ThemeColors) =>
     hostFooterInfo: {
       flex: 1,
       minWidth: 0,
-      minHeight: 36,
+      minHeight: 46,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
@@ -3199,8 +3185,8 @@ const createStyles = (colors: ThemeColors) =>
     hostFooterDot: { width: 6, height: 6, borderRadius: 3 },
     hostFooterStatusText: { ...type.caption, fontSize: 12, color: colors.muted },
     footerSettingsBtn: {
-      width: 36,
-      height: 36,
+      width: 44,
+      height: 44,
       borderRadius: radius.pill,
       alignItems: 'center',
       justifyContent: 'center',
