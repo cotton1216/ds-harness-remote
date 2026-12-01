@@ -9,6 +9,7 @@ import {
   type AttentionFollowEvent,
   type AttentionItem,
 } from '@dsh-remote/protocol'
+import { botProductName } from '../src/lib/brand'
 import {
   AttentionDeepLinkBuffer,
   buildAttentionDeepLinkUrl,
@@ -484,8 +485,8 @@ describe('legacy attention display titles', () => {
   it('never surfaces a bare session id for DS-Bot, ACP (<backend>:<nativeId> / acp:<backend>:<nativeId>), or truncated long ids', async () => {
     const longId = `session-${'a'.repeat(200)}`
     const cases: Array<{ sessionId: string; backend: string; title: string; expectedTitle: string }> = [
-      { sessionId: 'session-bb1328c8', backend: 'ds-bot', title: '', expectedTitle: 'DS-Bot' },
-      { sessionId: 'session-bb1328c8', backend: 'ds-bot', title: 'session-bb1328c8', expectedTitle: 'DS-Bot' },
+      { sessionId: 'session-bb1328c8', backend: 'ds-bot', title: '', expectedTitle: botProductName },
+      { sessionId: 'session-bb1328c8', backend: 'ds-bot', title: 'session-bb1328c8', expectedTitle: botProductName },
       { sessionId: 'claude:0195a3', backend: 'claude', title: '0195a3', expectedTitle: strings.comfort.liveTaskDefaultTitle },
       { sessionId: 'claude:0195a3', backend: 'claude', title: 'claude:0195a3', expectedTitle: strings.comfort.liveTaskDefaultTitle },
       { sessionId: 'acp:claude:0195a3', backend: 'claude', title: '0195a3', expectedTitle: strings.comfort.liveTaskDefaultTitle },
@@ -545,10 +546,10 @@ describe('legacy attention display titles', () => {
         views: {}, closedCards: {}, imVia: {}, connectorRequests: {}, mailRequests: {},
       } as unknown as BotState
       const derived = deriveLegacyAttentionItems({ botState, now: 1000 })
-      expect(derived.find(i => i.id === 'legacy:bot:approval:apr-1')?.sessionTitle).toBe('DS-Bot')
-      expect(derived.find(i => i.id === 'legacy:bot:question:q-part-1')?.sessionTitle).toBe('DS-Bot')
-      expect(derived.find(i => i.id === 'legacy:bot:running:bot-sess-1')?.sessionTitle).toBe('DS-Bot')
-      expect(derived.find(i => i.id === 'legacy:bot:running:room-sess-1')?.sessionTitle).toBe('DS-Bot')
+      expect(derived.find(i => i.id === 'legacy:bot:approval:apr-1')?.sessionTitle).toBe(botProductName)
+      expect(derived.find(i => i.id === 'legacy:bot:question:q-part-1')?.sessionTitle).toBe(botProductName)
+      expect(derived.find(i => i.id === 'legacy:bot:running:bot-sess-1')?.sessionTitle).toBe(botProductName)
+      expect(derived.find(i => i.id === 'legacy:bot:running:room-sess-1')?.sessionTitle).toBe(botProductName)
     }
   })
 
@@ -586,11 +587,11 @@ describe('live-surface unified bridge', () => {
       },
       {
         item: makeItem({ id: 'run-bot', backend: 'ds-bot', mode: 'bot', sessionId: 'bot-sess-1', sessionTitle: 'bot-sess-1', status: 'running' }),
-        expectedTitle: 'DS-Bot',
+        expectedTitle: botProductName,
       },
       {
         item: makeItem({ id: 'run-bot-empty', backend: 'ds-bot', mode: 'bot', sessionId: 'bot-sess-2', sessionTitle: '   ', status: 'running' }),
-        expectedTitle: 'DS-Bot',
+        expectedTitle: botProductName,
       },
       {
         item: makeItem({ id: 'run-handoff', sessionId: 's-ho', sessionTitle: '<!-- dsh-handoff:v1 {"sourceBackend":"codex","targetBackend":"claude"} -->', status: 'running' }),

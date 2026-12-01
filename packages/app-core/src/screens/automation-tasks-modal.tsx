@@ -52,6 +52,7 @@ import {
   parseMonthlyCron,
 } from './automation-schedule-logic'
 import { strings } from '../locales/i18n'
+import { botProductName } from '../lib/brand'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { androidRipple, continuousRadius } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
@@ -207,7 +208,7 @@ export function AutomationTasksModal({
         seen.add(b.sessionId)
         botExtras.push({
           sessionId: b.sessionId,
-          title: `DS-Bot · ${b.name}`,
+          title: `${botProductName} · ${b.name}`,
           running: false,
           blank: false,
           updatedAt: Date.now(),
@@ -219,7 +220,7 @@ export function AutomationTasksModal({
         seen.add(r.sessionId)
         botExtras.push({
           sessionId: r.sessionId,
-          title: `DS-Bot · ${r.name}`,
+          title: `${botProductName} · ${r.name}`,
           running: false,
           blank: false,
           updatedAt: Date.now(),
@@ -273,11 +274,11 @@ export function AutomationTasksModal({
       const bot = botTeamState.bots.find(
         b => b.sessionId === sessionId || (b.parts ?? []).includes(sessionId) || b.id === sessionId,
       )
-      if (bot) return `DS-Bot · ${bot.name}`
+      if (bot) return `${botProductName} · ${bot.name}`
       const room = botTeamState.rooms.find(
         r => r.sessionId === sessionId || (r.ownParts ?? []).includes(sessionId) || r.id === sessionId,
       )
-      if (room) return `DS-Bot · ${room.name}`
+      if (room) return `${botProductName} · ${room.name}`
     }
     const cleanTitle = sanitizeHandoffDisplayTitle(title ?? undefined, strings.handoff.title)
     return cleanTitle !== undefined && cleanTitle !== sessionId

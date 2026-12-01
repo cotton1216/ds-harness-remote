@@ -23,6 +23,7 @@ import {
 import { harnessDisplayName, parseHandoffPreview, sanitizeHandoffDisplayTitle, type SessionHandoffOrigin } from '../lib/handoff-preview'
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { strings } from '../locales/i18n'
+import { botProductName } from '../lib/brand'
 import { resolveSessionDisplayTitle } from '../screens/session-title'
 import type { BotObject, BotState } from '../services/bot-catalog'
 import type { ChatItem, RemoteDevice, RemoteSession, WorkspaceView } from '../types'
@@ -143,10 +144,10 @@ let activeSubscription: AttentionFollowSubscription | undefined
 let activeAbort: AbortController | undefined
 let activeAttachPromise: Promise<void> | undefined
 
-/** A raw session id is never a title: DS-Bot sessions get their platform label, others the local default. */
+/** A raw session id is never a title: Bot sessions get their brand label, others the local default. */
 function attentionFallbackTitle(item: Pick<AttentionItem, 'backend' | 'mode'>): string {
   return item.mode === 'bot' || item.backend === 'ds-bot'
-    ? 'DS-Bot'
+    ? botProductName
     : strings.comfort.liveTaskDefaultTitle
 }
 
@@ -533,7 +534,7 @@ function botSessionTitle(botState: BotState, sessionId: string, botId?: string, 
   )
   const matchedBotTitle = validBotTitle(matchedBot?.name, sessionId, matchedBot?.sessionId)
   if (matchedBotTitle !== undefined) return matchedBotTitle
-  return 'DS-Bot'
+  return botProductName
 }
 
 function botSessionPreview(botState: BotState, sessionId: string): string | undefined {
@@ -611,7 +612,7 @@ export function deriveLegacyAttentionItems(sources: LegacyAttentionSources): Att
   const itemsById = new Map<string, AttentionItem>()
   const coveredBotSessions = new Set<string>()
 
-  // 1. DS-Bot approvals, questions, and active work
+  // 1. Bot approvals, questions, and active work
   if (botState !== undefined) {
     for (const approval of botState.approvals ?? []) {
       if (!isRecord(approval)) continue
@@ -692,7 +693,7 @@ export function deriveLegacyAttentionItems(sources: LegacyAttentionSources): Att
             backend: 'ds-bot',
             mode: 'bot',
             sessionId,
-            sessionTitle: validBotTitle(bot?.name, sessionId) ?? 'DS-Bot',
+            sessionTitle: validBotTitle(bot?.name, sessionId) ?? botProductName,
             status: 'running',
             ...(preview !== undefined ? { summary: preview } : {}),
             updatedAt: isRecord(entry) ? extractBotTimestamp(entry, now) : now,
@@ -713,7 +714,7 @@ export function deriveLegacyAttentionItems(sources: LegacyAttentionSources): Att
             backend: 'ds-bot',
             mode: 'bot',
             sessionId,
-            sessionTitle: validBotTitle(room?.name, sessionId) ?? 'DS-Bot',
+            sessionTitle: validBotTitle(room?.name, sessionId) ?? botProductName,
             status: 'running',
             ...(preview !== undefined ? { summary: preview } : {}),
             updatedAt: isRecord(entry) ? extractBotTimestamp(entry, now) : now,

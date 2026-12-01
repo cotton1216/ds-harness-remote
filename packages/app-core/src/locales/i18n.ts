@@ -8,6 +8,7 @@ import deDE from './de-DE'
 import frFR from './fr-FR'
 import ruRU from './ru-RU'
 import ukUA from './uk-UA'
+import { botProductName } from '../lib/brand'
 
 export type AppLanguage = 'en-US' | 'zh-CN' | 'zh-TW' | 'ja-JP' | 'es-ES' | 'de-DE' | 'fr-FR' | 'ru-RU' | 'uk-UA'
 export type LanguagePreference = 'system' | AppLanguage
@@ -122,8 +123,38 @@ let systemLocaleTags = [defaultSystemLocale()]
 let preference: LanguagePreference = 'system'
 let activeLanguage = resolveLanguage(preference, systemLocaleTags)
 
+/**
+ * Catalogues name the Bot product "DS-Bot" upstream. White-labelled builds
+ * rename it (如意 端 = 小通 Bot), so every catalogue is passed through this
+ * substitution once per language instead of editing every translation.
+ */
+function brandCatalog<T>(value: T): T {
+  if (typeof value === 'string') {
+    return (value.includes('DS-Bot') ? value.replaceAll('DS-Bot', botProductName) : value) as T
+  }
+  if (Array.isArray(value)) return value.map(item => brandCatalog(item)) as T
+  if (value !== null && typeof value === 'object') {
+    const source = value as Record<string, unknown>
+    const branded: Record<string, unknown> = {}
+    for (const [key, item] of Object.entries(source)) branded[key] = brandCatalog(item)
+    return branded as T
+  }
+  return value
+}
+
+const brandedCatalogs = new Map<AppLanguage, Messages>()
+
+function catalogFor(language: AppLanguage): Messages {
+  let catalog = brandedCatalogs.get(language)
+  if (catalog === undefined) {
+    catalog = brandCatalog(messageCatalogs[language])
+    brandedCatalogs.set(language, catalog)
+  }
+  return catalog
+}
+
 /** Live binding used by UI and service code so a language change applies immediately. */
-export let strings: Messages = messageCatalogs[activeLanguage]
+export let strings: Messages = catalogFor(activeLanguage)
 export let remoteHostVisibilityStrings: RemoteHostVisibilityStrings = remoteHostVisibilityCatalogs[activeLanguage]
 
 export function applyLanguagePreference(
@@ -133,7 +164,7 @@ export function applyLanguagePreference(
   preference = nextPreference
   systemLocaleTags = [...localeTags]
   activeLanguage = resolveLanguage(preference, systemLocaleTags)
-  strings = messageCatalogs[activeLanguage]
+  strings = catalogFor(activeLanguage)
   remoteHostVisibilityStrings = remoteHostVisibilityCatalogs[activeLanguage]
   return activeLanguage
 }
@@ -142,7 +173,7 @@ export function updateSystemLocales(localeTags: readonly string[]): AppLanguage 
   systemLocaleTags = [...localeTags]
   if (preference === 'system') {
     activeLanguage = resolveLanguage(preference, systemLocaleTags)
-    strings = messageCatalogs[activeLanguage]
+    strings = catalogFor(activeLanguage)
     remoteHostVisibilityStrings = remoteHostVisibilityCatalogs[activeLanguage]
   }
   return activeLanguage
