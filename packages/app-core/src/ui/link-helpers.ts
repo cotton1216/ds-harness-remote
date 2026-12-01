@@ -591,7 +591,9 @@ export function decodeSessionMentionUri(href: string): string | undefined {
 }
 
 export function createMarkdownParser(): MarkdownIt {
-  const parser = new MarkdownIt({ html: false, linkify: true, breaks: true })
+  // Raw HTML is admitted so `html_block` tokens can render in the sandboxed rich block;
+  // every other HTML token still falls back to literal text.
+  const parser = new MarkdownIt({ html: true, linkify: true, breaks: true })
   installMath(parser)
   return parser
 }

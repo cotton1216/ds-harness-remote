@@ -10,6 +10,7 @@ import type { Token } from 'markdown-it'
 import { installMath } from './markdown-math'
 import { MathFormula } from './math-formula'
 import { MermaidBlock } from './mermaid/mermaid-block'
+import { RichBlock } from './rich-block'
 import { useTheme } from './theme-context'
 import type { ThemeColors } from './theme-context'
 import { getCachedThemedStyles } from './use-themed-styles'
@@ -637,11 +638,17 @@ function renderBlock(
   if (token.type === 'fence' || token.type === 'code_block') {
     const lang = token.type === 'fence' ? token.info.trim().split(/\s+/u)[0] : undefined
     if (lang?.toLowerCase() === 'mermaid') return <MermaidBlock key={key} code={token.content} />
+    const fencedKind = markupKind(token.content, lang)
+    if (fencedKind !== undefined) return <RichBlock key={key} kind={fencedKind} code={token.content} />
     const cleanCode = (token.content || '').replace(/\n+$/u, '')
     const codeHighlight: CodeBlockSearchHighlight | undefined = search !== undefined
       ? allocateBlockSearchHighlight(countTextMatches(cleanCode, search.query), search)
       : undefined
     return <CodeBlockView key={key} code={token.content} language={lang} searchHighlight={codeHighlight} />
+  }
+  if (token.type === 'html_block') {
+    const kind = markupKind(token.content)
+    if (kind !== undefined) return <RichBlock key={key} kind={kind} code={token.content} />
   }
   if (token.type === 'blockquote_open') {
     const callout = parseCalloutNode(node)
@@ -854,6 +861,23 @@ function renderInline(
     } else if (token.content.length > 0) output.push(renderSearchHighlightedRuns(token.content, search, key))
   }
   return output
+}
+
+/**
+ * Vector and markup sources this renderer can show as a real block.
+ *
+ * Only an explicit ```svg / ```html fence, a bare SVG fence, or an HTML block is
+ * treated this way; a plain code sample that merely mentions a tag stays code.
+ */
+function markupKind(source: string, language?: string): 'svg' | 'html' | undefined {
+  const tag = language?.trim().toLowerCase()
+  const head = source.trimStart().slice(0, 24).toLowerCase()
+  if (tag === 'svg' || tag === 'svg+xml') return 'svg'
+  if (tag === 'html' || tag === 'htm') return 'html'
+  if (tag !== undefined && tag !== '') return undefined
+  if (head.startsWith('<svg')) return 'svg'
+  if (head.startsWith('<!doctype html') || /^<(html|body|div|table|section|article|p|ul|ol|h[1-6])\b/u.test(head)) return 'html'
+  return undefined
 }
 
 function findClosingToken(tokens: Token[], opening: number): number {
