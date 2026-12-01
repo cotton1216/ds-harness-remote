@@ -10,13 +10,58 @@ export function safeErrorCode(error: unknown): string {
   return 'INTERNAL_ERROR'
 }
 
+/**
+ * Stable, non-sensitive reasons for workspace file denials. They are safe to
+ * expose on the wire and to log: they describe the rule, never a path, file
+ * name, file body or raw filesystem error.
+ */
+export const WORKSPACE_FILE_FAILURE_REASONS = [
+  'scope-missing',
+  'authority-unavailable',
+  'root-invalid',
+  'outside-root',
+  'symlink',
+  'not-regular-file',
+  'not-found',
+  'too-large',
+  'io',
+] as const
+
+export type WorkspaceFileFailureReason = typeof WORKSPACE_FILE_FAILURE_REASONS[number]
+
+const workspaceFileFailureReasons = new Set<string>(WORKSPACE_FILE_FAILURE_REASONS)
+
+export function workspaceFileFailureReason(error: unknown): WorkspaceFileFailureReason | undefined {
+  if (typeof error !== 'object' || error === null || !('details' in error)) return undefined
+  const details = (error as { details?: unknown }).details
+  if (typeof details !== 'object' || details === null) return undefined
+  const reason = (details as Record<string, unknown>).reason
+  return typeof reason === 'string' && workspaceFileFailureReasons.has(reason)
+    ? reason as WorkspaceFileFailureReason
+    : undefined
+}
+
+export function workspaceFileFailure(
+  code: 'WORKSPACE_UNAVAILABLE' | 'WORKSPACE_PATH_DENIED' | 'WORKSPACE_TOO_LARGE',
+  message: string,
+  reason: WorkspaceFileFailureReason,
+): RpcError {
+  return new RpcError(code, message, { reason })
+}
+
 const SAFE_STARTUP_CODES = new Set([
   'IDENTITY_INVALID',
   'IDENTITY_LOCKED',
   'STORAGE_CONFLICT',
   'SERVER_CREDENTIALS_INVALID',
   'SERVER_CREDENTIALS_BUSY',
+  'SERVER_CREDENTIALS_LOCK_DIRECTORY',
+  'SERVER_CREDENTIALS_LOCK_UNSUPPORTED',
 ])
+
+export const CREDENTIALS_LOCK_DIRECTORY_MESSAGE = 'The credential refresh lock is a directory. Stop all Harness instances, then move the old lock directory aside and restart.'
+
+export const CREDENTIALS_LOCK_UNSUPPORTED_MESSAGE = 'Cannot create a credential lock hard link in DSH_HOME. Check write permissions and file system hard link support.'
 
 const SAFE_STATIC_STARTUP_MESSAGES = new Set([
   'device identity is incomplete; repair it explicitly before reconnecting',
@@ -31,6 +76,21 @@ const SAFE_STATIC_STARTUP_MESSAGES = new Set([
   'Remote storage contains a lock or symbolic link; stop all Harness instances and inspect it before migration.',
 ])
 
+const SAFE_STORAGE_CONFLICT_PREFIXES = [
+  'Remote storage ownership could not be verified; nothing was moved. Inspect the legacy directory manually. ',
+  'Remote storage ownership could not be verified; nothing was moved. Legacy directory contains no Remote identity records and may belong to another plugin. Skip legacy migration in Remote settings, or inspect it manually. ',
+  'Remote storage ownership could not be verified; nothing was moved. Legacy directory contains no Remote identity records and matches another Remote/tunnel plugin layout. Skip legacy migration in Remote settings to start with fresh ds-harness-remote storage. ',
+]
+const SAFE_SINGLE_CONFLICT_ENTRY_RE = /^Unexpected entry "[A-Za-z0-9._-]{1,160}" was found\.$/
+const SAFE_MULTIPLE_CONFLICT_ENTRIES_RE = /^Unexpected entries "[A-Za-z0-9._-]{1,160}"(?:, "[A-Za-z0-9._-]{1,160}"){1,7}(?: \(and [1-9]\d{0,5} more\))? were found\.$/
+
+function isSafeStorageConflictEntryMessage(message: string): boolean {
+  const prefix = SAFE_STORAGE_CONFLICT_PREFIXES.find(candidate => message.startsWith(candidate))
+  if (prefix === undefined) return false
+  const suffix = message.slice(prefix.length)
+  return SAFE_SINGLE_CONFLICT_ENTRY_RE.test(suffix) || SAFE_MULTIPLE_CONFLICT_ENTRIES_RE.test(suffix)
+}
+
 export function safeStartupError(error: unknown): { code: string; message: string } {
   const code = error instanceof Error && 'code' in error && typeof error.code === 'string' && SAFE_STARTUP_CODES.has(error.code)
     ? error.code
@@ -38,15 +98,19 @@ export function safeStartupError(error: unknown): { code: string; message: strin
   if (code === 'SERVER_CREDENTIALS_INVALID') {
     return { code, message: 'Local Remote server credentials are invalid.' }
   }
+  if (code === 'SERVER_CREDENTIALS_LOCK_DIRECTORY') return { code, message: CREDENTIALS_LOCK_DIRECTORY_MESSAGE }
+  if (code === 'SERVER_CREDENTIALS_LOCK_UNSUPPORTED') return { code, message: CREDENTIALS_LOCK_UNSUPPORTED_MESSAGE }
   if (code === 'SERVER_CREDENTIALS_BUSY') {
     return {
       code,
-      message: 'Credential refresh is locked. Stop other instances; after a crash, stop all instances before removing server-credentials.json.refresh-lock and authorizing again.',
+      message: 'Credential refresh is busy. The Host will retry. Remove a legacy refresh lock only after every instance stops.',
     }
   }
   if (code === 'IDENTITY_INVALID' || code === 'IDENTITY_LOCKED' || code === 'STORAGE_CONFLICT') {
     const rawMessage = error instanceof Error ? error.message : ''
-    if (SAFE_STATIC_STARTUP_MESSAGES.has(rawMessage) || /^private key permissions must be 0600, got [0-7]{3,4}$/.test(rawMessage)) {
+    if (SAFE_STATIC_STARTUP_MESSAGES.has(rawMessage)
+      || isSafeStorageConflictEntryMessage(rawMessage)
+      || /^private key permissions must be 0600, got [0-7]{3,4}$/.test(rawMessage)) {
       return { code, message: rawMessage }
     }
     if (rawMessage.startsWith('device identity is invalid')) {

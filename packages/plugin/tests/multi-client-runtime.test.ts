@@ -1,32 +1,89 @@
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createRpcRequest, type LoopbackRead, type LoopbackWsRead, type RemoteMessage, type RpcErrorPayload, type RpcResponsePayload } from '@dsh-remote/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import { WebSocketServer } from 'ws'
 import type { ResolvedConfig } from '../src/config.js'
-import type { HostIdentity, IdentityStore } from '../src/identity-store.js'
+import { IdentityStore, type HostIdentity } from '../src/identity-store.js'
 import type { SafeLogger } from '../src/logging.js'
 import { HostPluginRuntime } from '../src/service.js'
+import { probeRemoteHostFeatures } from '../src/client-capabilities.js'
 import { HostServerConnection } from '../src/server-connection.js'
+import { ServerCredentialStore } from '../src/server-credentials.js'
 import { CodexRemoteDomain } from '../src/codex/domain.js'
 import { CodexAppServerError, type CodexAppServerLike } from '../src/codex/app-server.js'
 import type { AuthenticatedPeerChannel } from '../src/types.js'
-import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
+import type { LocalTypertGateway, TypertRpcResult } from '../src/typert-gateway-contract.js'
 
 describe('HostPluginRuntime multi-Client routing', () => {
-  it('does not start inbound Host authorization when control is disabled at startup', async () => {
+  it('preserves the Host identity when owned registration rejects the authorizing Client', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'remote-owned-role-revoked-'))
+    const store = new IdentityStore({ directory })
+    const host = await store.loadOrCreate('Host')
+    const credentials = new ServerCredentialStore(directory)
+    const saved = await credentials.save({
+      serverUrl: 'https://server.example', deviceId: host.deviceId, authorizationMethod: 'account',
+      accessToken: 'current-host-access', refreshToken: 'current-host-refresh',
+      accessTokenExpiresAt: Date.now() + 600_000, refreshTokenExpiresAt: Date.now() + 86_400_000,
+    })
+    const fetcher = vi.fn(async () => Response.json({ error: { code: 'DEVICE_REVOKED', message: 'device revoked', retryable: false } }, { status: 401 }))
+    vi.stubGlobal('fetch', fetcher)
+    const runtime = new HostPluginRuntime({ ...config(), serverUrl: 'https://server.example', hostControl: { enabled: false } }, store, logger())
+    try {
+      await runtime.start()
+      const before = runtime.currentIdentity()
+      await expect(runtime.authorizeHostAsOwned('revoked-client-token')).rejects.toMatchObject({ code: 'DEVICE_REVOKED' })
+      expect(runtime.currentIdentity().deviceId).toBe(before.deviceId)
+      expect((await new IdentityStore({ directory }).loadExisting())?.publicKey).toBe(before.publicKey)
+      expect(await credentials.load(saved.serverUrl, host.deviceId)).toEqual(saved)
+      expect(fetcher).toHaveBeenCalledTimes(1)
+    } finally {
+      await runtime.close()
+      vi.unstubAllGlobals()
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('controls inbound Host server connection startup according to hostControl and pairingHostOnly policy', async () => {
     const start = vi.spyOn(HostServerConnection.prototype, 'start').mockImplementation(() => undefined)
     try {
-      await runScenarios([false, true].map(enabled => ({ name: 'hostControl=' + enabled, run: async () => {
+      await runScenarios([
+        { name: 'hostControl=false without pairing policy skips startup', enabled: false, pairingHostOnly: false },
+        { name: 'hostControl=false with pairingHostOnly self-heals startup', enabled: false, pairingHostOnly: true },
+        { name: 'hostControl=true starts normally', enabled: true, pairingHostOnly: false },
+      ].map(({ name, enabled, pairingHostOnly }) => ({ name, run: async () => {
         start.mockClear()
-        const runtime = new HostPluginRuntime({ ...config(), serverUrl: 'https://server.example', hostControl: { enabled } }, Object.assign(identities(), { directory: '/fixture/host-identity' }), logger())
+        const directory = await mkdtemp(join(tmpdir(), 'dsh-host-startup-'))
+        const log = logger()
+        if (pairingHostOnly) await new ServerCredentialStore(directory).restrictPairingHostOnly()
+        const runtime = new HostPluginRuntime(
+          { ...config(), serverUrl: 'https://server.example', hostControl: { enabled } },
+          Object.assign(identities(), { directory }),
+          log,
+        )
         try {
           await runtime.start()
-          expect(start).toHaveBeenCalledTimes(enabled ? 1 : 0)
-          if (!enabled) expect(runtime.hostStatus()).toMatchObject({ online: false, authorized: false, accountRequired: false })
-        } finally { await runtime.close() }
+          const shouldStart = enabled || pairingHostOnly
+          expect(start).toHaveBeenCalledTimes(shouldStart ? 1 : 0)
+          if (!enabled && !pairingHostOnly) {
+            expect(runtime.hostStatus()).toMatchObject({ online: false, authorized: false, accountRequired: false, pairingHostOnly: false })
+            expect(log.info).toHaveBeenCalledWith('host control disabled; skipping server control connection')
+          } else if (!enabled && pairingHostOnly) {
+            expect(runtime.hostStatus()).toMatchObject({ pairingHostOnly: true })
+            expect(log.info).toHaveBeenCalledWith('pairing host-only policy overrides disabled hostControl; starting server control connection')
+          } else {
+            expect(log.info).not.toHaveBeenCalledWith('host control disabled; skipping server control connection')
+            expect(log.info).not.toHaveBeenCalledWith('pairing host-only policy overrides disabled hostControl; starting server control connection')
+          }
+        } finally {
+          await runtime.close()
+          await rm(directory, { recursive: true, force: true })
+        }
       } })))
     } finally { start.mockRestore() }
   })
@@ -119,11 +176,17 @@ describe('HostPluginRuntime multi-Client routing', () => {
                 scenario === 'ready'
                   ? [
                       'workspace.upload.v1',
-                                  'codex.appserver.v1',
+                      'codex.appserver.v1',
                       'codex.appserver.transfer.v1',
+                      'codex.project.manage.v1',
                       'remote.history.compact.v1',
+                      'remote.compaction.async.v1',
+                      'workspace.upload.binary.v1',
+                      'workspace.upload.lan.v1',
+                      'workspace.git.read.v1',
+                      'attention.inbox.v1',
                     ]
-                  : ['workspace.upload.v1', 'remote.history.compact.v1'],
+                  : ['workspace.upload.v1', 'remote.history.compact.v1', 'remote.compaction.async.v1', 'workspace.upload.binary.v1', 'workspace.upload.lan.v1', 'workspace.git.read.v1', 'attention.inbox.v1'],
               )
               expect(result.workspaceTypes).toEqual(
                 scenario === 'ready'
@@ -186,6 +249,165 @@ describe('HostPluginRuntime multi-Client routing', () => {
     expect(stop).toHaveBeenCalledTimes(1)
   })
 
+  it('withholds Harness transport when the Host Session API is absent', async () => {
+    const gateway = localGateway()
+    const dispatch = vi.mocked(gateway.dispatch)
+    dispatch.mockResolvedValueOnce({ ok: false, error: {
+      code: 'gateway/invocation-unavailable', message: 'Unavailable', details: {},
+    } })
+    const log = logger()
+    const runtime = new HostPluginRuntime(config(), identities(), log, gateway)
+    const channel = fakeChannel('missing-host-api', 'client-phone')
+    try {
+      await runtime.start()
+      await runtime.acceptAuthenticatedPeer(channel)
+      const describe = async (): Promise<string[]> => {
+        const request = createRpcRequest('harness.transport.describe', {})
+        channel.push(request)
+        let response: RemoteMessage | undefined
+        await vi.waitFor(() => {
+          response = channel.sent().find(message => message.type === 'rpc.response'
+            && (message.payload as RpcResponsePayload).requestId === request.id)
+          expect(response).toBeDefined()
+        })
+        return ((response!.payload as RpcResponsePayload).result as { capabilities: string[] }).capabilities
+      }
+      const missing = await describe()
+      expect(dispatch).toHaveBeenCalledWith('session/list', { args: { __remoteCapabilityProbe: true } }, expect.any(AbortSignal))
+      expect(missing.some(value => value.startsWith('harness.remote.'))).toBe(false)
+      expect(missing).not.toContain('harness.remote.stream.transfer.v1')
+      await expect(probeRemoteHostFeatures({ rpc: async () => ({ capabilities: missing }) } as never))
+        .rejects.toMatchObject({ code: 'FEATURE_NOT_SUPPORTED' })
+      expect(log.warn).toHaveBeenCalledOnce()
+      const recovered = await describe()
+      expect(recovered.some(value => value === 'harness.remote.v1' || value === 'harness.remote.v3')).toBe(true)
+      expect(recovered).toContain('harness.remote.stream.transfer.v1')
+    } finally { await runtime.close() }
+  })
+
+  it('discovers capabilities for concurrent Clients without reading persisted sessions', async () => {
+    const gateway = localGateway()
+    const readSessions = vi.fn(() => new Promise<TypertRpcResult>(() => {}))
+    vi.mocked(gateway.dispatch).mockImplementation(async (endpoint, payload) => {
+      if (endpoint === 'session/list' && (payload as { args: object }).args
+        && '__remoteCapabilityProbe' in (payload as { args: object }).args) {
+        return { ok: false, error: { code: 'gateway/arguments-invalid', message: 'Unknown argument', details: {} } }
+      }
+      return readSessions()
+    })
+    const runtime = new HostPluginRuntime(config(), identities(), logger(), gateway)
+    const channels = [fakeChannel('slow-history-phone', 'phone'), fakeChannel('slow-history-tablet', 'tablet')]
+    try {
+      await runtime.start()
+      for (const channel of channels) await runtime.acceptAuthenticatedPeer(channel)
+      const requests = channels.map(channel => {
+        const request = createRpcRequest('harness.transport.describe', {})
+        channel.push(request)
+        return request
+      })
+      await vi.waitFor(() => {
+        for (const [index, channel] of channels.entries()) {
+          const response = channel.sent().find(row => row.type === 'rpc.response'
+            && (row.payload as RpcResponsePayload).requestId === requests[index]!.id)
+          expect(response).toBeDefined()
+          const capabilities = ((response!.payload as RpcResponsePayload).result as { capabilities: string[] }).capabilities
+          expect(capabilities.some(value => value === 'harness.remote.v1' || value === 'harness.remote.v3')).toBe(true)
+        }
+      })
+      expect(readSessions).not.toHaveBeenCalled()
+    } finally { await runtime.close() }
+  })
+
+  it('runs /compact as a Host-owned operation with idempotent submission and status', async () => {
+    const gateway = localGateway()
+    let release!: (value: TypertRpcResult) => void
+    vi.mocked(gateway.dispatch).mockImplementation(async (endpoint: string) => {
+      if (endpoint === 'session/list') return { ok: false as const, error: { code: 'gateway/arguments-invalid', message: 'Unknown argument', details: {} } }
+      if (endpoint === 'commands/execute') {
+        return await new Promise(resolve => { release = resolve })
+      }
+      return { ok: true as const }
+    })
+    const runtime = new HostPluginRuntime(config(), identities(), logger(), gateway)
+    const channel = fakeChannel('compaction-client', 'client-phone')
+    const rpc = async (method: string, params: unknown): Promise<Record<string, unknown>> => {
+      const request = createRpcRequest(method as never, params)
+      channel.push(request)
+      let response: RemoteMessage | undefined
+      await vi.waitFor(() => {
+        response = channel.sent().find(message => message.type === 'rpc.response'
+          && (message.payload as RpcResponsePayload).requestId === request.id)
+        expect(response).toBeDefined()
+      })
+      return (response!.payload as RpcResponsePayload).result as Record<string, unknown>
+    }
+    try {
+      await runtime.start()
+      await runtime.acceptAuthenticatedPeer(channel)
+
+      const submitted = await rpc('harness.remote.compaction.submit', { sessionId: 'session-1', requestId: 'request-1' })
+      expect(submitted.state).toBe('accepted')
+      const duplicate = await rpc('harness.remote.compaction.submit', { sessionId: 'session-1', requestId: 'request-1' })
+      expect(duplicate.operationId).toBe(submitted.operationId)
+      expect(vi.mocked(gateway.dispatch).mock.calls.filter(([endpoint]) => endpoint === 'commands/execute')).toHaveLength(1)
+
+      const first = await rpc('harness.remote.compaction.status', {
+        sessionId: 'session-1', operationId: submitted.operationId,
+      })
+      expect(['accepted', 'running']).toContain(first.state)
+
+      release({ ok: true, value: { result: { kind: 'success', text: 'Compacted.' } } })
+      await vi.waitFor(async () => {
+        const status = await rpc('harness.remote.compaction.status', {
+          sessionId: 'session-1', operationId: submitted.operationId,
+        })
+        expect(status).toMatchObject({ state: 'succeeded', message: 'Compacted.' })
+      })
+    } finally { await runtime.close() }
+  })
+
+
+  it('reports an unready or unverified Session API as a retryable discovery failure', async () => {
+    await runScenarios([
+      { name: 'service unavailable', answer: { ok: false as const, error: {
+        code: 'gateway/service-unavailable', message: 'Service unavailable', details: {},
+      } }, message: 'The Host Session API is not ready.' },
+      { name: 'internal failure', answer: { ok: false as const, error: {
+        code: 'gateway/internal', message: 'Internal failure', details: {},
+      } }, message: 'Cannot verify the Host Session API.' },
+      { name: 'unexpected success', answer: { ok: true as const }, message: 'The Host Gateway did not reject the Session API probe.' },
+      { name: 'timeout', answer: new DOMException('Timed out', 'TimeoutError'), message: 'Cannot verify the Host Session API.' },
+    ].map(({ name, answer, message }) => ({ name, run: async () => {
+      const gateway = localGateway()
+      const dispatch = vi.mocked(gateway.dispatch)
+      if (answer instanceof Error) dispatch.mockRejectedValueOnce(answer)
+      else dispatch.mockResolvedValueOnce(answer)
+      const log = logger()
+      const runtime = new HostPluginRuntime(config(), identities(), log, gateway)
+      const channel = fakeChannel(`unverified-${name}`, 'client-phone')
+      try {
+        await runtime.start()
+        await runtime.acceptAuthenticatedPeer(channel)
+        const request = createRpcRequest('harness.transport.describe', {})
+        channel.push(request)
+        await vi.waitFor(() => expect(channel.sent().find(row => row.type === 'rpc.error'
+          && (row.payload as RpcErrorPayload).requestId === request.id)).toBeDefined())
+        const response = channel.sent().find(row => row.type === 'rpc.error'
+          && (row.payload as RpcErrorPayload).requestId === request.id)!
+        expect(response.payload).toMatchObject({ code: 'CONNECTION_FAILED', message, retryable: true })
+        expect(log.warn).not.toHaveBeenCalledWith(expect.stringContaining('Install @deepseek-ai/dsh-api-remotes'))
+        const recovered = createRpcRequest('harness.transport.describe', {})
+        channel.push(recovered)
+        await vi.waitFor(() => expect(channel.sent().find(row => row.type === 'rpc.response'
+          && (row.payload as RpcResponsePayload).requestId === recovered.id)).toBeDefined())
+        const restored = channel.sent().find(row => row.type === 'rpc.response'
+          && (row.payload as RpcResponsePayload).requestId === recovered.id)!
+        const capabilities = ((restored.payload as RpcResponsePayload).result as { capabilities: string[] }).capabilities
+        expect(capabilities.some(value => value === 'harness.remote.v1' || value === 'harness.remote.v3')).toBe(true)
+      } finally { await runtime.close() }
+    } })))
+  })
+
   it('advertises ApiProxy alongside compatible Session V3 versions', async () => {
     const rows = ['0.1.5-rc.1', '0.2.0-rc.1'] as const
     await runScenarios(
@@ -214,6 +436,64 @@ describe('HostPluginRuntime multi-Client routing', () => {
         }
       }),
     )
+  })
+
+  it('advertises remote.session.events.v1 only when DSH >= 0.2.0 and $events opens live', async () => {
+    await runScenarios([
+      {
+        name: 'live DSH 0.2.2 host',
+        version: '0.2.2-rc.1',
+        open: async () => (async function* () {
+          yield { type: 'ready', clientId: 'c1', host: { home: '/tmp' } }
+        })(),
+        expected: true,
+      },
+      {
+        name: 'missing dsh-api-remotes ($events service unavailable)',
+        version: '0.2.2-rc.1',
+        open: async () => { throw Object.assign(new Error('unavailable'), { code: 'gateway/service-unavailable' }) },
+        expected: false,
+      },
+      {
+        name: 'older 0.1.5 host',
+        version: '0.1.5-rc.1',
+        open: async () => (async function* () {
+          yield { type: 'ready', clientId: 'c1', host: { home: '/tmp' } }
+        })(),
+        expected: false,
+      },
+    ].map(({ name, version, open, expected }) => ({
+      name,
+      run: async () => {
+        const gateway = localGateway()
+        gateway.open = vi.fn(open) as unknown as LocalTypertGateway['open']
+        const runtime = new HostPluginRuntime(config(), identities(), logger(), gateway)
+        const internal = runtime as unknown as {
+          readHarnessVersion(): Promise<string>
+          createServerConnection(): unknown
+        }
+        vi.spyOn(internal, 'readHarnessVersion').mockResolvedValue(version)
+        vi.spyOn(internal, 'createServerConnection').mockReturnValue({ start: vi.fn(), stop: vi.fn(async () => undefined), isOnline: () => true, lastError: () => undefined })
+        const channel = fakeChannel('events-cap-' + name, 'client-phone')
+        try {
+          await runtime.start()
+          ;(runtime as unknown as { harnessVersion: string }).harnessVersion = version
+          await runtime.acceptAuthenticatedPeer(channel)
+          const request = createRpcRequest('harness.transport.describe', {})
+          channel.push(request)
+          let response: RemoteMessage | undefined
+          await vi.waitFor(() => {
+            response = channel.sent().find(row => row.type === 'rpc.response'
+              && (row.payload as RpcResponsePayload).requestId === request.id)
+            expect(response).toBeDefined()
+          })
+          const capabilities = ((response!.payload as RpcResponsePayload).result as { capabilities: string[] }).capabilities
+          expect(capabilities.includes('remote.session.events.v1')).toBe(expected)
+        } finally {
+          await runtime.close()
+        }
+      },
+    })))
   })
 
   it('allows identical stream ids on different Client connections without crossing frames', async () => {
@@ -420,6 +700,141 @@ describe('HostPluginRuntime multi-Client routing', () => {
       await Promise.all(servers.map(server => new Promise<void>(resolve => server.close(() => resolve()))))
     }
   })
+
+  it('resolves runtime.start() after codexStartupGraceMs without unhandled rejection while fast startup still advertises codex.appserver.v1', async () => {
+    await runScenarios(['slow-resolves-after-grace', 'slow-rejects-after-grace', 'fast-startup'].map(mode => ({
+      name: mode,
+      run: async () => {
+        const settings = { ...config(), codex: { enabled: true, binary: '/test/codex' } }
+        const log = logger()
+        const runtime = new HostPluginRuntime(
+          settings,
+          identities(),
+          log,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          50,
+        )
+        let ready = false
+        let releaseAppStart!: () => void
+        const appStartGate = new Promise<void>(resolve => { releaseAppStart = resolve })
+        const app: CodexAppServerLike = {
+          start: vi.fn(async () => {
+            if (mode === 'slow-resolves-after-grace') await appStartGate
+            ready = true
+          }),
+          isReady: () => ready,
+          call: vi.fn(async method => {
+            if (method === 'account/read') return { requiresOpenaiAuth: true, account: { type: 'chatgpt' } }
+            throw new Error(`Unexpected Codex call: ${method}`)
+          }),
+          respond: vi.fn(async () => undefined),
+          respondError: vi.fn(async () => undefined),
+          onInbound: () => () => undefined,
+          onUnavailable: () => () => undefined,
+          close: vi.fn(async () => { ready = false }),
+        }
+        const codexDomain = new CodexRemoteDomain(settings.codex, log, () => app)
+        ;(runtime as unknown as { codex: CodexRemoteDomain }).codex = codexDomain
+        let rejectCodexStart!: (error: Error) => void
+        if (mode === 'slow-rejects-after-grace') {
+          vi.spyOn(codexDomain, 'start').mockImplementation(
+            () => new Promise<void>((_resolve, reject) => { rejectCodexStart = reject }),
+          )
+        }
+
+        const unhandled: unknown[] = []
+        const onUnhandled = (reason: unknown) => { unhandled.push(reason) }
+        process.on('unhandledRejection', onUnhandled)
+        const channel = fakeChannel(`grace-${mode}`, 'client-phone')
+        const describe = async () => {
+          const request = createRpcRequest('harness.transport.describe', {})
+          channel.push(request)
+          for (let i = 0; i < 10; i += 1) {
+            const response = channel.sent().find(message => message.type === 'rpc.response'
+              && (message.payload as RpcResponsePayload).requestId === request.id)
+            if (response !== undefined) {
+              return (response.payload as RpcResponsePayload).result as {
+                capabilities: string[]
+                workspaceTypes: unknown[]
+              }
+            }
+            await Promise.resolve()
+          }
+          throw new Error('harness.transport.describe response not received')
+        }
+
+        vi.useFakeTimers()
+        try {
+          let startSettled = false
+          const startPromise = runtime.start().then(() => { startSettled = true })
+          if (mode === 'fast-startup') {
+            await vi.advanceTimersByTimeAsync(0)
+            await startPromise
+            expect(startSettled).toBe(true)
+            expect(log.info).not.toHaveBeenCalledWith('Codex initialization continuing in background after startup grace')
+            await runtime.acceptAuthenticatedPeer(channel)
+            const initial = await describe()
+            expect(initial.capabilities).toContain('codex.appserver.v1')
+            expect(initial.capabilities).toContain('codex.appserver.transfer.v1')
+          } else {
+            await vi.advanceTimersByTimeAsync(49)
+            expect(startSettled).toBe(false)
+            await vi.advanceTimersByTimeAsync(1)
+            await startPromise
+            expect(startSettled).toBe(true)
+            expect(log.info).toHaveBeenCalledWith('Codex initialization continuing in background after startup grace')
+
+            await runtime.acceptAuthenticatedPeer(channel)
+            const beforeReady = await describe()
+            expect(beforeReady.capabilities).not.toContain('codex.appserver.v1')
+
+            if (mode === 'slow-resolves-after-grace') {
+              releaseAppStart()
+              await vi.advanceTimersByTimeAsync(0)
+              const afterReady = await describe()
+              expect(afterReady.capabilities).toContain('codex.appserver.v1')
+              expect(afterReady.capabilities).toContain('codex.appserver.transfer.v1')
+            } else {
+              rejectCodexStart(new CodexAppServerError('CODEX_START_FAILED', 'background start failed'))
+              await vi.advanceTimersByTimeAsync(0)
+              expect(unhandled).toEqual([])
+            }
+          }
+        } finally {
+          releaseAppStart()
+          await runtime.close()
+          vi.useRealTimers()
+          process.off('unhandledRejection', onUnhandled)
+        }
+      },
+    })))
+  })
+
+  it('triggers codex.tryRecoverOnDemand on reconnectHost only after verifying serverConnection is configured', async () => {
+    const runtime = new HostPluginRuntime({ ...config(), codex: { enabled: true, binary: '/test/codex' } }, identities(), logger())
+    const recoverSpy = vi.spyOn((runtime as unknown as { codex: CodexRemoteDomain }).codex, 'tryRecoverOnDemand')
+    const reconnect = vi.fn()
+    try {
+      expect(() => runtime.reconnectHost()).toThrow('Configure serverUrl before reconnecting.')
+      expect(recoverSpy).not.toHaveBeenCalled()
+
+      ;(runtime as unknown as { serverConnection: { reconnect: () => void; stop: () => Promise<void> } }).serverConnection = {
+        reconnect,
+        stop: async () => undefined,
+      }
+      runtime.reconnectHost()
+      expect(recoverSpy).toHaveBeenCalledTimes(1)
+      expect(reconnect).toHaveBeenCalledTimes(1)
+    } finally {
+      await runtime.close()
+    }
+  })
 })
 
 async function peerRpc<T = unknown>(channel: ReturnType<typeof fakeChannel>, params: unknown): Promise<T> {
@@ -479,7 +894,9 @@ function identities(): IdentityStore {
 function localGateway(): LocalTypertGateway {
   return {
     invoke: vi.fn(async () => undefined),
-    dispatch: vi.fn(async () => ({ ok: true as const })),
+    dispatch: vi.fn(async (endpoint: string) => endpoint === 'session/list'
+      ? { ok: false as const, error: { code: 'gateway/arguments-invalid', message: 'Unknown argument', details: {} } }
+      : { ok: true as const }),
     open: vi.fn(async () => (async function* () { return })()),
     failure: vi.fn(() => ({ code: 'internal', message: 'failed', details: {} })),
     supportsCarrier: true,
@@ -509,6 +926,7 @@ function fakeChannel(
 function config(): ResolvedConfig {
   return {
     terminal: { enabled: false },
+    httpServerAllowlist: [],
     sidebar: { entry: 'standard' },
     loopback: { ports: [] },
     enabled: true,

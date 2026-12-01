@@ -351,7 +351,7 @@ export class Store {
     }
     if (old?.revoked) throw new ApiError('DEVICE_REVOKED', 403)
     if (old && (old.descriptor.identityKey !== descriptor.identityKey || old.descriptor.role !== descriptor.role)) throw new ApiError('PEER_IDENTITY_MISMATCH', 409)
-    if ((!old || previousOwner !== accountId) && (this.devicesByAccount.get(accountId)?.size ?? 0) >= 256) throw new ApiError('RATE_LIMITED', 429)
+    if ((!old || previousOwner !== accountId) && (this.sortedDevices.get(accountId)?.all.length ?? 0) >= 256) throw new ApiError('RATE_LIMITED', 429)
     const devices = { ...this.state.devices, [descriptor.deviceId]: { descriptor: structuredClone(descriptor), accountId, revoked: false, lastSeenAt: old?.lastSeenAt ?? 0 } }
     const tokens = { ...this.state.tokens }
     for (const key of this.tokensByDevice.get(descriptor.deviceId) ?? []) delete tokens[key]

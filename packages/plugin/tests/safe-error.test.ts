@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { IdentityInvalidError } from '../src/identity-store.js'
 import { RpcError } from '../src/rpc-router.js'
-import { safeErrorCode, safeStartupError } from '../src/safe-error.js'
+import { en, ru, uk, zh, type LocaleKey } from '../src/client-locale.js'
+import { isForeignLegacyStorageConflict, messageOf, startupErrorMessage } from '../src/client/presentation.js'
+import { safeErrorCode, safeStartupError, workspaceFileFailure, workspaceFileFailureReason } from '../src/safe-error.js'
 import { ServerCredentialsBusyError, ServerCredentialsInvalidError } from '../src/server-credentials.js'
 
 describe('safeErrorCode', () => {
@@ -32,6 +34,13 @@ describe('safeErrorCode', () => {
       code: 'IDENTITY_LOCKED',
       message: 'device identity is locked by another process; stop other DSH instances and retry',
     })
+    expect(safeStartupError(new IdentityInvalidError(
+      'Remote storage ownership could not be verified; nothing was moved. Inspect the legacy directory manually. Unexpected entry "server-credentials.json.bak-1793870140999" was found.',
+      'STORAGE_CONFLICT',
+    ))).toEqual({
+      code: 'STORAGE_CONFLICT',
+      message: 'Remote storage ownership could not be verified; nothing was moved. Inspect the legacy directory manually. Unexpected entry "server-credentials.json.bak-1793870140999" was found.',
+    })
     expect(safeStartupError(new ServerCredentialsInvalidError('server credentials are invalid: access-token-secret'))).toEqual({
       code: 'SERVER_CREDENTIALS_INVALID',
       message: 'Local Remote server credentials are invalid.',
@@ -44,5 +53,79 @@ describe('safeErrorCode', () => {
       code: 'INTERNAL_ERROR',
       message: 'Remote plugin failed to start.',
     })
+  })
+
+  it('extracts only known workspace file reasons from error details', () => {
+    const denial = workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is unavailable.', 'symlink')
+    expect(denial).toMatchObject({ code: 'WORKSPACE_PATH_DENIED', details: { reason: 'symlink' } })
+    expect(workspaceFileFailureReason(denial)).toBe('symlink')
+    expect(workspaceFileFailureReason(Object.assign(denial, { details: { reason: 'C:\\secret\\file.txt' } }))).toBeUndefined()
+    expect(workspaceFileFailureReason(new RpcError('WORKSPACE_PATH_DENIED', 'denied'))).toBeUndefined()
+    expect(workspaceFileFailureReason(null)).toBeUndefined()
+  })
+
+  it('preserves bounded multi-entry and foreign-plugin STORAGE_CONFLICT diagnostics across locales while stripping unsafe paths', () => {
+    const tunnelConflict = new IdentityInvalidError(
+      'Remote storage ownership could not be verified; nothing was moved. Legacy directory contains no Remote identity records and matches another Remote/tunnel plugin layout. Skip legacy migration in Remote settings to start with fresh ds-harness-remote storage. Unexpected entries "access.json", "bin", "machines.json" were found.',
+      'STORAGE_CONFLICT',
+    )
+    expect(safeStartupError(tunnelConflict)).toEqual({
+      code: 'STORAGE_CONFLICT',
+      message: tunnelConflict.message,
+    })
+    expect(isForeignLegacyStorageConflict(safeStartupError(tunnelConflict))).toBe(true)
+
+    const foreignOverflow = new IdentityInvalidError(
+      'Remote storage ownership could not be verified; nothing was moved. Legacy directory contains no Remote identity records and may belong to another plugin. Skip legacy migration in Remote settings, or inspect it manually. Unexpected entries "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8" (and 3 more) were found.',
+      'STORAGE_CONFLICT',
+    )
+    expect(safeStartupError(foreignOverflow)).toEqual({
+      code: 'STORAGE_CONFLICT',
+      message: foreignOverflow.message,
+    })
+    expect(isForeignLegacyStorageConflict(safeStartupError(foreignOverflow))).toBe(true)
+
+    const mixedMulti = new IdentityInvalidError(
+      'Remote storage ownership could not be verified; nothing was moved. Inspect the legacy directory manually. Unexpected entries "extra.txt", "foreign.txt" were found.',
+      'STORAGE_CONFLICT',
+    )
+    expect(safeStartupError(mixedMulti)).toEqual({
+      code: 'STORAGE_CONFLICT',
+      message: mixedMulti.message,
+    })
+    expect(isForeignLegacyStorageConflict(safeStartupError(mixedMulti))).toBe(false)
+
+    const unsafePathLeak = new IdentityInvalidError(
+      'Remote storage ownership could not be verified; nothing was moved. Inspect the legacy directory manually. Unexpected entry "C:\\Users\\alice\\access.json" was found.',
+      'STORAGE_CONFLICT',
+    )
+    expect(safeStartupError(unsafePathLeak)).toEqual({
+      code: 'STORAGE_CONFLICT',
+      message: 'Remote storage ownership could not be verified; nothing was moved. Inspect the legacy directory manually.',
+    })
+
+    for (const dict of [en, zh, ru, uk]) {
+      expect(Object.keys(dict).sort()).toEqual(Object.keys(en).sort())
+      const translate = (key: LocaleKey, params?: Record<string, string | number>) => {
+        let template: string = dict[key]
+        for (const [k, v] of Object.entries(params ?? {})) {
+          template = template.replaceAll(`{${k}}`, String(v))
+        }
+        return template
+      }
+      const renderedTunnel = startupErrorMessage(safeStartupError(tunnelConflict), translate)
+      expect(renderedTunnel).toContain('"access.json", "bin", "machines.json"')
+      expect(renderedTunnel).toContain(dict.skipLegacyStorageMigration)
+
+      const renderedOverflow = messageOf(
+        { code: 'STORAGE_CONFLICT', message: foreignOverflow.message },
+        translate,
+      )
+      expect(renderedOverflow).toContain('"a1"')
+      expect(renderedOverflow).toContain('3')
+
+      const renderedMixed = startupErrorMessage(safeStartupError(mixedMulti), translate)
+      expect(renderedMixed).toContain('"extra.txt", "foreign.txt"')
+    }
   })
 })

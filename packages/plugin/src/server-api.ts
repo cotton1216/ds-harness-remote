@@ -1,10 +1,15 @@
-import type { PairingCredentials } from './pairing-contract.js'
+import { AccountTwoFactorRequired } from './account-two-factor-required.js'
+import type { PairingAuthorization, PairingCredentials } from './pairing-contract.js'
 import { platform } from 'node:os'
 import { fromBase64Url, toBase64Url } from '@dsh-remote/crypto'
-import { deviceTokenPairSchema, type DeviceTokenPair as TokenPair } from '@dsh-remote/protocol'
+import { deviceTokenPairSchema, parseRtcIceServer, type DeviceTokenPair as TokenPair } from '@dsh-remote/protocol'
 import type { RtcIceServer } from '@dsh-remote/webrtc'
 import type { HostIdentity } from './identity-store.js'
-import { ServerCredentialsBusyError, type ServerCredentialStore, type ServerCredentials } from './server-credentials.js'
+import {
+  AuthorizationChangedError, sameCredentialSnapshot, ServerCredentialsBusyError, ServerCredentialsLockDirectoryError,
+  ServerCredentialsLockUnsupportedError, type AuthorizationReset, type CredentialLookupFailure, type ServerCredentialStore, type ServerCredentials,
+} from './server-credentials.js'
+import { uuidV7 } from './ids.js'
 import { normalizeServerUrl } from './config.js'
 import { PLUGIN_VERSION } from './version.js'
 
@@ -68,12 +73,26 @@ export interface AuthorizedPeerDevice extends ServerHostDevice {
   identityKey: string
 }
 
+export interface DshWebRequest {
+  clientDeviceId: string
+  connectionId: string
+  requestId: string
+  leaseExpiresAt: number
+}
+
+export interface OwnedRoleSource {
+  assertCurrent(): Promise<void>
+  refresh?(): Promise<string>
+}
+
 export class HostServerApi {
   readonly baseUrl: string
   private hostOnly = false
   private identity?: HostIdentity
+  private storedPolicyAuthorization?: DeviceAuthorization
   private credentials?: ServerCredentials
   private credentialsPromise?: Promise<ServerCredentials>
+  private credentialsEpoch = 0
   private harnessVersion?: string
   private readonly lifetime = new AbortController()
 
@@ -82,47 +101,90 @@ export class HostServerApi {
     private readonly store: ServerCredentialStore,
     private readonly fetchImplementation: FetchImplementation = fetch,
     private readonly role: 'host' | 'client' = 'host',
+    httpServerAllowlist: readonly string[] = [],
   ) {
-    this.baseUrl = normalizeServerUrl(serverUrl)
+    this.baseUrl = normalizeServerUrl(serverUrl, httpServerAllowlist)
   }
 
-  bindIdentity(identity: HostIdentity): void { this.identity = identity }
+  bindIdentity(identity: HostIdentity): void {
+    if (this.identity !== undefined && this.identity.deviceId !== identity.deviceId) {
+      this.resetCachedCredentials()
+    }
+    this.identity = identity
+  }
+
+  resetCachedCredentials(): void {
+    this.credentialsEpoch += 1
+    this.storedPolicyAuthorization = undefined
+    this.credentials = undefined
+    this.credentialsPromise = undefined
+  }
 
   setHarnessVersion(version: string | undefined): void { this.harnessVersion = version }
 
   /** End this runtime's HTTP requests, including authentication and response bodies. */
   close(): void {
+    this.resetCachedCredentials()
     this.lifetime.abort(new ServerApiError('CONNECTION_CLOSED', 'The Server API has been closed.', false))
   }
 
   pairingHostOnly(): boolean { return this.hostOnly }
 
   async loadStoredPolicy(): Promise<void> {
-    this.hostOnly = this.role === 'host' && (await this.store.pairingHostOnly() || (await this.store.load(this.baseUrl, this.requireIdentity().deviceId))?.pairingRestricted === true)
+    const identity = this.requireIdentity()
+    const epoch = this.credentialsEpoch
+    const policyHostOnly = this.role === 'host' && await this.store.pairingHostOnly()
+    const stored = await this.store.load(this.baseUrl, identity.deviceId).catch(error => {
+      if (policyHostOnly) return undefined
+      throw error
+    })
+    if (epoch !== this.credentialsEpoch) return
+    this.hostOnly = this.role === 'host' && (policyHostOnly || stored?.pairingRestricted === true)
+    // The status view is read-only. The first hello obtains its token and save
+    // generation together under the refresh lock, even with a warm policy.
+    this.storedPolicyAuthorization = stored !== undefined && stored.refreshTokenExpiresAt > Date.now()
+      ? { method: stored.authorizationMethod, account: stored.account } : undefined
   }
 
-  async adoptPairing(result: PairingCredentials): Promise<void> {
+  async adoptPairing(result: PairingCredentials, authorization?: PairingAuthorization): Promise<void> {
     const identity = this.requireIdentity()
     if (this.role !== 'host' || result.device.role !== 'host' || result.device.deviceId !== identity.deviceId || result.device.identityKey !== identity.publicKey)
       throw new ServerApiError('PAIRING_IDENTITY_INVALID', 'Pairing identity mismatch.', false)
-    if (result.pairingRestricted) {
-      if (!result.inboundOnly) throw new ServerApiError('DEVICE_SCOPE_REQUIRED', 'Paired Host must remain inbound only.', false)
-      this.hostOnly = true
-      await this.store.restrictPairingHostOnly()
-    }
-    this.credentials = await this.withRefreshLock(async () => {
+    const epoch = this.credentialsEpoch
+    const expected = authorization === undefined ? await this.store.authorizationGeneration() : authorization.generation
+    if (result.pairingRestricted && !result.inboundOnly)
+      throw new ServerApiError('DEVICE_SCOPE_REQUIRED', 'Paired Host must remain inbound only.', false)
+    await this.withRefreshLock(async () => {
+      this.assertCredentialsEpoch(epoch)
+      await this.store.requireIdentity(identity.deviceId)
+      if (authorization && await this.store.pendingPairingId() !== authorization.sessionId) throw new AuthorizationChangedError()
       const existing = await this.store.load(this.baseUrl, identity.deviceId)
       if (existing?.account !== undefined && existing.account !== result.account)
         throw new ServerApiError('PAIRING_ACCOUNT_CONFLICT', 'Pairing cannot replace the current account.', false)
-      if (existing !== undefined && existing.refreshTokenExpiresAt > Date.now() + 30_000) return existing
-      return this.store.save({ serverUrl: this.baseUrl, deviceId: identity.deviceId,
-        authorizationMethod: 'device_pairing', account: result.account, accountKind: result.accountKind,
-        pairingRestricted: result.pairingRestricted, inboundOnly: result.inboundOnly, ...validateTokens(result.tokens) })
+      // A crash can leave the credentials saved but the submission unacknowledged.
+      const alreadyAdopted = existing?.authorizationMethod === 'device_pairing' && existing.account === result.account
+        && existing.refreshToken === result.tokens.refreshToken && existing.refreshTokenExpiresAt > Date.now()
+        && existing.pairingRestricted === result.pairingRestricted && existing.inboundOnly === result.inboundOnly
+      if (!alreadyAdopted) {
+        await this.store.requireGeneration(expected)
+        this.assertCredentialsEpoch(epoch)
+        if (result.pairingRestricted) await this.store.restrictPairingHostOnly()
+      }
+      this.assertCredentialsEpoch(epoch)
+      if (existing && (alreadyAdopted || existing.refreshTokenExpiresAt > Date.now() + 30_000)) {
+        this.credentials = existing
+      } else {
+        await this.saveEnrollmentWhileLocked(epoch, { serverUrl: this.baseUrl, deviceId: identity.deviceId,
+          authorizationMethod: 'device_pairing', account: result.account, accountKind: result.accountKind,
+          pairingRestricted: result.pairingRestricted, inboundOnly: result.inboundOnly, ...validateTokens(result.tokens) }, true)
+      }
+      if (result.pairingRestricted) this.hostOnly = true
     })
+    this.assertCredentialsEpoch(epoch)
   }
 
   currentAuthorization(): DeviceAuthorization | undefined {
-    if (this.credentials === undefined) return undefined
+    if (this.credentials === undefined) return this.storedPolicyAuthorization
     return {
       method: this.credentials.authorizationMethod,
       ...(this.credentials.account === undefined ? {} : { account: this.credentials.account }),
@@ -135,10 +197,41 @@ export class HostServerApi {
     return await this.store.load(this.baseUrl, identity.deviceId) !== undefined
   }
 
-  async clearAuthorization(): Promise<void> {
-    this.credentials = undefined
-    this.credentialsPromise = undefined
-    await this.store.clear()
+  async hasUsableStoredAuthorization(): Promise<boolean> {
+    const stored = await this.store.load(this.baseUrl, this.requireIdentity().deviceId)
+    return stored !== undefined && stored.refreshTokenExpiresAt > Date.now()
+  }
+
+  async requireCurrentAuthorization(expected: ServerCredentials): Promise<void> {
+    const current = await this.store.load(this.baseUrl, expected.deviceId)
+    if (this.identity?.deviceId !== expected.deviceId || !sameCredentialSnapshot(current, expected)) {
+      throw new ServerApiError('CONNECTION_CLOSED', 'The authorizing device credentials changed.', false)
+    }
+  }
+
+  async clearAuthorization(): Promise<void>
+  async clearAuthorization(revoked: ServerCredentials): Promise<boolean>
+  async clearAuthorization(revoked?: ServerCredentials): Promise<boolean | void> {
+    if (revoked !== undefined) {
+      return this.withRefreshLock(async () => {
+        const stored = await this.store.load(this.baseUrl, revoked.deviceId)
+        const current = sameCredentialSnapshot(stored, revoked)
+        if (stored !== undefined && !current) {
+          if (sameCredentialSnapshot(this.credentials, revoked)) this.credentials = undefined
+          return false
+        }
+        if (current) await this.store.clearWhileLocked()
+        if (sameCredentialSnapshot(this.credentials, revoked) || (current && this.credentials === undefined && this.identity?.deviceId === revoked.deviceId)) {
+          this.resetCachedCredentials()
+        }
+        return true
+      })
+    }
+    this.resetCachedCredentials()
+    await this.withRefreshLock(async () => {
+      await this.store.clearWhileLocked()
+      this.resetCachedCredentials()
+    })
   }
 
   async revokeCurrentDevice(): Promise<void> {
@@ -178,33 +271,47 @@ export class HostServerApi {
     identity: HostIdentity,
     email: string,
     password: string,
-    recoverIdentity?: () => Promise<HostIdentity>,
+    recoverIdentity?: (reset: AuthorizationReset) => Promise<HostIdentity>,
+    verification?: AccountVerification,
   ): Promise<DeviceAuthorization> {
     this.bindIdentity(identity)
+    const epoch = this.credentialsEpoch
+    const generation = await this.store.authorizationGeneration()
     const account = email.trim()
-    if (account.length === 0 || password.length === 0) {
+    if (verification === undefined && (account.length === 0 || password.length === 0)) {
       throw new ServerApiError('INVALID_MESSAGE', 'Email and password are required.', false)
     }
-    const login = validateWebLogin(await this.publicRequest<unknown>('/api/v1/auth/login', {
+    if (verification !== undefined && verification.serverUrl !== this.baseUrl) {
+      throw new ServerApiError('TWO_FACTOR_EXPIRED', 'The Server changed. Sign in again.', false)
+    }
+    const response = await this.publicRequest<unknown>(verification === undefined ? '/api/v1/auth/login' : '/api/v1/auth/2fa/verify', {
       method: 'POST',
-      body: JSON.stringify({ email: account, password }),
-    }))
+      body: JSON.stringify(verification === undefined
+        ? { email: account, password }
+        : { challenge: verification.challenge, code: verification.code }),
+    })
+    if (verification === undefined && isAccountRecord(response) && response.twoFactorRequired === true) {
+      if (typeof response.challenge !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(response.challenge)) {
+        throw new ServerApiError('INVALID_MESSAGE', 'The Server returned an invalid two-factor challenge.', false)
+      }
+      throw new AccountTwoFactorRequired(response.challenge, this.baseUrl)
+    }
+    const login = validateWebLogin(response)
     const authorization = {
       accountToken: login.token,
       account: login.account,
       authorizationMethod: 'account' as const,
     }
     try {
-      await this.register(identity, authorization)
+      await this.register(identity, authorization, epoch, generation)
     } catch (error) {
       // A Server-side device removal revokes the old identity permanently.
       // Account login is the explicit re-authorization boundary, so callers
       // may rotate the local identity and retry without requiring a separate
       // settings logout first.
       if (!(error instanceof ServerApiError) || error.code !== 'DEVICE_REVOKED' || recoverIdentity === undefined) throw error
-      const nextIdentity = await recoverIdentity()
-      this.bindIdentity(nextIdentity)
-      await this.register(nextIdentity, authorization)
+      const replacement = await this.recoverRevokedIdentity(recoverIdentity, epoch, generation)
+      await this.register(replacement.identity, authorization, replacement.epoch, replacement.generation)
     }
     return {
       method: 'account',
@@ -284,9 +391,11 @@ export class HostServerApi {
   async pollOAuthQrLogin(
     identity: HostIdentity,
     qrId: string,
-    recoverIdentity?: () => Promise<HostIdentity>,
+    recoverIdentity?: (reset: AuthorizationReset) => Promise<HostIdentity>,
   ): Promise<OAuthQrPollResult> {
     this.bindIdentity(identity)
+    const epoch = this.credentialsEpoch
+    const generation = await this.store.authorizationGeneration()
     const value = requireRecord(await this.publicRequest<unknown>(
       `/api/v1/auth/oauth/qr/${encodeURIComponent(qrId)}`,
       { method: 'GET' },
@@ -309,12 +418,11 @@ export class HostServerApi {
       authorizationMethod: 'account' as const,
     }
     try {
-      await this.register(identity, authorization)
+      await this.register(identity, authorization, epoch, generation)
     } catch (error) {
       if (!(error instanceof ServerApiError) || error.code !== 'DEVICE_REVOKED' || recoverIdentity === undefined) throw error
-      const nextIdentity = await recoverIdentity()
-      this.bindIdentity(nextIdentity)
-      await this.register(nextIdentity, authorization)
+      const replacement = await this.recoverRevokedIdentity(recoverIdentity, epoch, generation)
+      await this.register(replacement.identity, authorization, replacement.epoch, replacement.generation)
     }
     return {
       status: 'complete',
@@ -331,11 +439,13 @@ export class HostServerApi {
       throw new ServerApiError('INVALID_MESSAGE', 'A Host registration code is required.', false)
     }
     this.bindIdentity(identity)
+    const epoch = this.credentialsEpoch
+    const generation = await this.store.authorizationGeneration()
     const tokens = await this.publicRequest<TokenPair>('/api/v1/devices/register-with-code', {
       method: 'POST',
       body: JSON.stringify({ v: 1, code: registrationCode, device: this.deviceDescriptor(identity) }),
     })
-    this.credentials = await this.saveTokens(identity, validateTokens(tokens), {
+    await this.saveTokens(identity, epoch, generation, validateTokens(tokens), {
       authorizationMethod: 'host_registration_code',
     })
     return { method: 'host_registration_code' }
@@ -354,10 +464,13 @@ export class HostServerApi {
       throw new ServerApiError('METHOD_NOT_ALLOWED', 'IAM Host registration requires a Host device.', false)
     }
     this.bindIdentity(identity)
+    const epoch = this.credentialsEpoch
     try {
       return await this.withRefreshLock(async () => {
         this.lifetime.signal.throwIfAborted()
         signal?.throwIfAborted()
+        this.assertCredentialsEpoch(epoch)
+        const generation = await this.store.authorizationGeneration()
         if (await this.store.hasCredentials()) {
           throw new ServerApiError('AUTHORIZATION_EXISTS', 'Existing device credentials require explicit account migration.', false)
         }
@@ -376,7 +489,16 @@ export class HostServerApi {
         }, login.token))
         this.lifetime.signal.throwIfAborted()
         signal?.throwIfAborted()
-        this.credentials = await this.saveTokens(identity, tokens, { authorizationMethod: 'account', account: login.account })
+        await this.store.requireGeneration(generation)
+        await this.store.requireIdentity(identity.deviceId)
+        this.assertCredentialsEpoch(epoch)
+        await this.saveEnrollmentWhileLocked(epoch, {
+          serverUrl: this.baseUrl,
+          deviceId: identity.deviceId,
+          authorizationMethod: 'account',
+          account: login.account,
+          ...tokens,
+        })
         return { method: 'account', account: login.account, expiresAt: login.expiresAt, isAdmin: login.isAdmin }
       })
     } catch (error) {
@@ -391,16 +513,31 @@ export class HostServerApi {
     identity: HostIdentity,
     authorizingAccessToken: string,
     account?: string,
+    source?: OwnedRoleSource,
   ): Promise<DeviceAuthorization> {
     this.bindIdentity(identity)
-    const tokens = await this.publicRequest<TokenPair>('/api/v1/devices/register-owned-role', {
+    const epoch = this.credentialsEpoch
+    const generation = await this.store.authorizationGeneration()
+    const enroll = (bearer: string) => this.publicRequest<TokenPair>('/api/v1/devices/register-owned-role', {
       method: 'POST',
       body: JSON.stringify({ v: 1, device: this.deviceDescriptor(identity) }),
-    }, authorizingAccessToken)
-    this.credentials = await this.saveTokens(identity, validateTokens(tokens), {
+    }, bearer)
+    let tokens: TokenPair
+    try {
+      tokens = await enroll(authorizingAccessToken)
+    } catch (error) {
+      if (!source?.refresh || !(error instanceof ServerApiError) || error.status !== 401
+        || (error.code !== 'AUTH_INVALID' && error.code !== 'TOKEN_EXPIRED')) throw error
+      const bearer = await source.refresh()
+      await this.store.requireGeneration(generation)
+      await this.store.requireIdentity(identity.deviceId)
+      this.assertCredentialsEpoch(epoch)
+      tokens = await enroll(bearer)
+    }
+    await this.saveTokens(identity, epoch, generation, validateTokens(tokens), {
       authorizationMethod: 'owned_device',
       ...(account === undefined ? {} : { account }),
-    })
+    }, source)
     return {
       method: 'owned_device',
       ...(account === undefined ? {} : { account }),
@@ -412,34 +549,43 @@ export class HostServerApi {
     if (this.credentials !== undefined && this.credentials.accessTokenExpiresAt > Date.now() + 30_000) {
       return this.credentials
     }
-    this.credentialsPromise ??= this.loadOrIssue(identity).finally(() => { this.credentialsPromise = undefined })
-    this.credentials = await this.credentialsPromise
-    return this.credentials
+    const epoch = this.credentialsEpoch
+    const promise = this.credentialsPromise ?? (() => {
+      let created!: Promise<ServerCredentials>
+      created = this.loadForRefresh(identity, epoch, 'credential_lookup').finally(() => {
+        if (this.credentialsPromise === created) this.credentialsPromise = undefined
+      })
+      this.credentialsPromise = created
+      return created
+    })()
+    const resolved = await promise
+    this.assertCredentialsEpoch(epoch)
+    return this.credentials ?? resolved
   }
 
   async refreshCredentials(rejectedAccessToken = this.credentials?.accessToken): Promise<ServerCredentials> {
     const identity = this.requireIdentity()
-    this.credentials = await this.withRefreshLock(async () => {
-      // Another process may have rotated the token while we waited for the lock.
-      const stored = await this.store.load(this.baseUrl, identity.deviceId)
-      if (stored === undefined || stored.refreshTokenExpiresAt <= Date.now()) {
-        // A rejected Client read must not implicitly register a signed-out device.
-        if (this.role === 'client') throw new ServerApiError('ACCOUNT_AUTH_REQUIRED', 'Client sign-in is required.', false)
-        return this.register(identity)
-      }
-      if (stored.accessToken !== rejectedAccessToken && stored.accessTokenExpiresAt > Date.now() + 30_000) {
-        return stored
-      }
-      return this.rotateCredentials(identity, stored)
-    })
-    return this.credentials
+    const epoch = this.credentialsEpoch
+    const refreshed = await this.loadForRefresh(identity, epoch, 'credential_refresh', rejectedAccessToken)
+    this.assertCredentialsEpoch(epoch)
+    return this.credentials ?? refreshed
+  }
+
+  private assertCredentialsEpoch(epoch: number): void {
+    if (epoch !== this.credentialsEpoch) {
+      throw new ServerApiError('CONNECTION_CLOSED', 'Authorization state changed during authentication.', false)
+    }
   }
 
   private async withRefreshLock<T>(operation: () => Promise<T>): Promise<T> {
     try {
       return await this.store.withRefreshLock(operation)
     } catch (error) {
+      if (error instanceof AuthorizationChangedError) throw new ServerApiError(error.code, error.message, false)
       if (error instanceof ServerCredentialsBusyError) {
+        throw new ServerApiError(error.code, error.message, true)
+      }
+      if (error instanceof ServerCredentialsLockUnsupportedError || error instanceof ServerCredentialsLockDirectoryError) {
         throw new ServerApiError(error.code, error.message, false)
       }
       throw error
@@ -449,8 +595,10 @@ export class HostServerApi {
   private async rotateCredentials(
     identity: HostIdentity,
     stored: ServerCredentials,
+    epoch: number,
     allowRecoveredRotation = true,
   ): Promise<ServerCredentials> {
+    this.assertCredentialsEpoch(epoch)
     let tokens: TokenPair
     try {
       tokens = await this.publicRequest<TokenPair>('/api/v1/auth/refresh', {
@@ -465,13 +613,14 @@ export class HostServerApi {
           if (latest !== undefined && latest.refreshToken !== stored.refreshToken &&
               latest.refreshTokenExpiresAt > Date.now()) {
             if (latest.accessTokenExpiresAt > Date.now() + 30_000) return latest
-            if (allowRecoveredRotation) return this.rotateCredentials(identity, latest, false)
+            if (allowRecoveredRotation) return this.rotateCredentials(identity, latest, epoch, false)
           }
         }
         throw new ServerApiError(error.code, error.message, error.retryable, error.status, 'credential_refresh', error.reason)
       }
       throw error
     }
+    this.assertCredentialsEpoch(epoch)
     const saved = await this.store.save({
       ...stored,
       ...validateTokens(tokens),
@@ -482,7 +631,7 @@ export class HostServerApi {
     // never put an already-expired accessToken on the wire.
     if (allowRecoveredRotation && saved.accessTokenExpiresAt <= Date.now() + 30_000
       && saved.refreshToken !== stored.refreshToken && saved.refreshTokenExpiresAt > Date.now()) {
-      return this.rotateCredentials(identity, saved, false)
+      return this.rotateCredentials(identity, saved, epoch, false)
     }
     if (saved.accessTokenExpiresAt <= Date.now()) {
       throw new ServerApiError(
@@ -534,9 +683,45 @@ export class HostServerApi {
     return parseAuthorizedPeer(result)
   }
 
-  async turnCredentials(connectionId: string): Promise<RtcIceServer[]> {
+  async discoverHostGateway(identity: HostIdentity): Promise<string | undefined> {
+    this.bindIdentity(identity)
+    const cached = await this.store.cachedGateway(this.baseUrl, identity.deviceId)
+    if (cached !== undefined) return cached === 'pro' ? this.proGatewayBaseUrl : undefined
+    const lane = await this.discoverGatewayLane('/api/v1/routing/host') ?? 'standard'
+    await this.store.saveGateway(this.baseUrl, identity.deviceId, lane).catch(() => undefined)
+    return lane === 'pro' ? this.proGatewayBaseUrl : undefined
+  }
+
+  protected get proGatewayBaseUrl(): string {
+    if (this.baseUrl === 'https://test-dsh.r2049.cn') return 'https://test-pro.r2049.cn'
+    if (this.baseUrl === 'https://dsh.r2049.cn') return 'https://pro.r2049.cn'
+    return this.baseUrl
+  }
+
+  protected async discoverGatewayLane(path: string, signal?: AbortSignal): Promise<'standard' | 'pro' | undefined> {
+    let route: { lane?: unknown; apiBaseUrl?: unknown; deviceWsUrl?: unknown }
+    try {
+      route = await this.request(path, { redirect: 'error', cache: 'no-store', signal })
+    } catch (error) {
+      if (error instanceof ServerApiError && error.status === 404 &&
+          (['METHOD_NOT_FOUND', 'NOT_FOUND', 'REQUEST_FAILED'].includes(error.code) ||
+           error.reason === 'invalid_json' || error.reason === 'invalid_error_envelope')) return undefined
+      throw error
+    }
+    if (route?.lane === 'standard') return 'standard'
+    const peer = this.proGatewayBaseUrl
+    if (route?.lane !== 'pro' || route.apiBaseUrl !== peer ||
+        route.deviceWsUrl !== peer.replace(/^http/, 'ws') + '/ws/v1/connect') {
+      throw new ServerApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', false)
+    }
+    return 'pro'
+  }
+
+  forgetHostGateway(): Promise<void> { return this.store.forgetGateway() }
+
+  async turnCredentials(connectionId: string, gatewayBaseUrl = this.baseUrl): Promise<RtcIceServer[]> {
     const result = await this.request<{ iceServers?: unknown }>(
-      `/api/v1/turn/credentials?connection_id=${encodeURIComponent(connectionId)}`,
+      `/api/v1/turn/credentials?connection_id=${encodeURIComponent(connectionId)}`, { redirect: 'error' }, gatewayBaseUrl,
     )
     if (!Array.isArray(result.iceServers)) return []
     return result.iceServers.map(parseIceServer)
@@ -551,37 +736,85 @@ export class HostServerApi {
     return { online: result.online, ...(typeof result.lastSeenAt === 'number' ? { lastSeenAt: result.lastSeenAt } : {}) }
   }
 
-  private async loadOrIssue(identity: HostIdentity): Promise<ServerCredentials> {
+  async dshWebRequest(action: 'allocate' | 'grant' | 'check', input: DshWebRequest & { useServerLease?: true }, signal: AbortSignal, sessionId?: string): Promise<unknown> {
+    const path = this.dshWebPath() + (action === 'allocate' ? '' : `/${action}`)
+    return this.request(path, { method: 'POST', body: JSON.stringify({ ...input, sessionId }), signal })
+  }
+
+  async closeDshWeb(sessionId: string): Promise<void> {
+    await this.request(this.dshWebPath() + '/' + encodeURIComponent(sessionId), { method: 'DELETE', signal: AbortSignal.timeout(3_000) })
+  }
+
+  private dshWebPath(): string {
+    return `/api/v1/hosts/${encodeURIComponent(this.requireIdentity().deviceId)}/dsh-web/sessions`
+  }
+
+  private async loadForRefresh(
+    identity: HostIdentity,
+    epoch: number,
+    phase: 'credential_lookup' | 'credential_refresh',
+    rejectedAccessToken?: string,
+  ): Promise<ServerCredentials> {
     return this.withRefreshLock(async () => {
-      const stored = await this.store.load(this.baseUrl, identity.deviceId)
-      if (stored === undefined || stored.refreshTokenExpiresAt <= Date.now() + 30_000) {
-        return this.register(identity)
+      let reason: CredentialLookupFailure = 'credentials_missing'
+      const stored = await this.store.load(this.baseUrl, identity.deviceId, value => { reason = value })
+      this.assertCredentialsEpoch(epoch)
+      if (!stored) throw new ServerApiError('ACCOUNT_AUTH_REQUIRED', 'Device authorization is required.', false, undefined, phase, reason)
+      const now = Date.now()
+      let credentials = stored
+      if (stored.accessToken === rejectedAccessToken || stored.accessTokenExpiresAt <= now + 30_000) {
+        if (stored.refreshTokenExpiresAt <= now) {
+          throw new ServerApiError('ACCOUNT_AUTH_REQUIRED', 'Device refresh token expired. Authorize this device again.', false,
+            undefined, phase, 'refresh_token_expired')
+        }
+        credentials = await this.rotateCredentials(identity, stored, epoch)
       }
-      if (stored.accessTokenExpiresAt > Date.now() + 30_000) return stored
-      return this.rotateCredentials(identity, stored)
+      this.assertCredentialsEpoch(epoch)
+      this.credentials = credentials
+      return credentials
     })
+  }
+
+  private async recoverRevokedIdentity(recover: (reset: AuthorizationReset) => Promise<HostIdentity>, epoch: number, generation: string | undefined) {
+    await this.store.requireGeneration(generation)
+    this.assertCredentialsEpoch(epoch)
+    const reset = { deviceId: this.requireIdentity().deviceId, previous: generation, next: uuidV7() }
+    await this.store.requireIdentity(reset.deviceId)
+    this.assertCredentialsEpoch(epoch)
+    const identity = await recover(reset)
+    const current = await this.store.authorizationGeneration()
+    // A caller supplying an in-memory identity may leave the store unchanged.
+    if (current !== reset.next && current !== generation) throw new AuthorizationChangedError()
+    // Some recovery callbacks bind their replacement themselves. A separate
+    // sign-out or identity switch must still cancel the original login.
+    const boundByRecovery = this.credentialsEpoch === epoch + 1 && this.identity?.deviceId === identity.deviceId
+    if (!boundByRecovery) this.assertCredentialsEpoch(epoch)
+    this.bindIdentity(identity)
+    return { identity, epoch: this.credentialsEpoch, generation: current }
   }
 
   private async register(
     identity: HostIdentity,
-    authorization?: {
+    authorization: {
       accountToken: string
       account: string
       authorizationMethod: 'account'
     },
-  ): Promise<ServerCredentials> {
+    epoch: number,
+    generation: string | undefined,
+  ): Promise<void> {
+    this.assertCredentialsEpoch(epoch)
     const tokens = await this.publicRequest<TokenPair>('/api/v1/devices/register', {
       method: 'POST',
       body: JSON.stringify({
         v: 1,
         device: this.deviceDescriptor(identity),
       }),
-    }, authorization?.accountToken)
-    this.credentials = await this.saveTokens(identity, validateTokens(tokens), {
-      authorizationMethod: authorization?.authorizationMethod ?? 'account',
-      ...(authorization?.account === undefined ? {} : { account: authorization.account }),
+    }, authorization.accountToken)
+    await this.saveTokens(identity, epoch, generation, validateTokens(tokens), {
+      authorizationMethod: authorization.authorizationMethod,
+      account: authorization.account,
     })
-    return this.credentials
   }
 
   private deviceDescriptor(identity: HostIdentity): Record<string, unknown> {
@@ -596,24 +829,43 @@ export class HostServerApi {
     }
   }
 
-  private saveTokens(
+  private async saveTokens(
     identity: HostIdentity,
+    epoch: number,
+    generation: string | undefined,
     tokens: TokenPair,
     authorization: Pick<ServerCredentials, 'authorizationMethod' | 'account'>,
-  ): Promise<ServerCredentials> {
-    return this.store.save({
-      serverUrl: this.baseUrl,
-      deviceId: identity.deviceId,
-      authorizationMethod: authorization.authorizationMethod,
-      ...(authorization.account === undefined ? {} : { account: authorization.account }),
-      ...tokens,
+    source?: OwnedRoleSource,
+  ): Promise<void> {
+    await this.withRefreshLock(async () => {
+      await this.store.requireGeneration(generation)
+      await this.store.requireIdentity(identity.deviceId)
+      // Default Host and Client storage share the outer migration lock. Read the
+      // source directly here so an account switch cannot interleave with this save.
+      await source?.assertCurrent()
+      this.assertCredentialsEpoch(epoch)
+      await this.saveEnrollmentWhileLocked(epoch, {
+        serverUrl: this.baseUrl,
+        deviceId: identity.deviceId,
+        ...authorization,
+        ...tokens,
+      })
     })
   }
 
-  private async request<TResult>(path: string, init: RequestInit = {}): Promise<TResult> {
+  private async saveEnrollmentWhileLocked(epoch: number, record: Omit<ServerCredentials, 'schemaVersion'>, keepPairing = false): Promise<void> {
+    const saved = await this.store.save(record, keepPairing)
+    if (epoch !== this.credentialsEpoch) {
+      await this.store.clearWhileLocked()
+      this.assertCredentialsEpoch(epoch)
+    }
+    this.credentials = saved
+  }
+
+  private async request<TResult>(path: string, init: RequestInit = {}, baseUrl = this.baseUrl): Promise<TResult> {
     const credentials = await this.authenticate()
     try {
-      return await this.publicRequest<TResult>(path, init, credentials.accessToken)
+      return await this.publicRequest<TResult>(path, init, credentials.accessToken, baseUrl)
     } catch (error) {
       // The Server may reject a bearer before its locally cached expiry.
       // Only retry an explicitly rejected, read-only request, once.
@@ -623,11 +875,11 @@ export class HostServerApi {
       init.signal?.throwIfAborted()
       const next = await this.refreshCredentials(credentials.accessToken)
       if (next.account !== credentials.account || this.identity?.deviceId !== credentials.deviceId) throw error
-      return this.publicRequest<TResult>(path, init, next.accessToken)
+      return this.publicRequest<TResult>(path, init, next.accessToken, baseUrl)
     }
   }
 
-  private async publicRequest<TResult>(path: string, init: RequestInit, accessToken?: string): Promise<TResult> {
+  private async publicRequest<TResult>(path: string, init: RequestInit, accessToken?: string, baseUrl = this.baseUrl): Promise<TResult> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 10_000)
     const signal = AbortSignal.any([
@@ -637,7 +889,7 @@ export class HostServerApi {
     ])
     try {
       signal.throwIfAborted()
-      const response = await this.fetchImplementation(`${this.baseUrl}${path}`, {
+      const response = await this.fetchImplementation(`${baseUrl}${path}`, {
         ...init,
         redirect: 'manual',
         signal,
@@ -667,7 +919,7 @@ export class HostServerApi {
           envelope?.error.retryable === true || response.status >= 500 || response.status === 429,
           response.status,
           undefined,
-          'http_error',
+          response.status === 404 && !envelope ? 'invalid_error_envelope' : 'http_error',
         )
       }
       return body as TResult
@@ -708,8 +960,18 @@ function normalizeOAuthScanUrl(value: unknown, baseUrl: string): string | undefi
 }
 
 export class ClientServerApi extends HostServerApi {
-  constructor(serverUrl: string, store: ServerCredentialStore, fetchImplementation: FetchImplementation = fetch) {
-    super(serverUrl, store, fetchImplementation, 'client')
+  constructor(serverUrl: string, store: ServerCredentialStore, fetchImplementation: FetchImplementation = fetch, httpServerAllowlist: readonly string[] = []) {
+    super(serverUrl, store, fetchImplementation, 'client', httpServerAllowlist)
+  }
+
+  async discoverPeerGateway(hostId: string, signal?: AbortSignal): Promise<string> {
+    const lane = await this.discoverGatewayLane('/api/v1/routing/hosts/' + encodeURIComponent(hostId), signal)
+    if (lane === 'pro') return this.proGatewayBaseUrl
+    if (lane === 'standard') {
+      if (this.baseUrl === 'https://test-pro.r2049.cn') return 'https://test-dsh.r2049.cn'
+      if (this.baseUrl === 'https://pro.r2049.cn') return 'https://dsh.r2049.cn'
+    }
+    return this.baseUrl
   }
 }
 
@@ -719,9 +981,15 @@ export class ServerApiError extends Error {
     message: string,
     readonly retryable: boolean,
     readonly status?: number,
-    readonly phase?: 'credential_refresh',
-    readonly reason?: 'http_error' | 'invalid_json' | 'invalid_error_envelope' | 'timeout' | 'network_error',
+    readonly phase?: 'credential_lookup' | 'credential_refresh',
+    readonly reason?: CredentialLookupFailure | 'refresh_token_expired' | 'http_error' | 'invalid_json' | 'invalid_error_envelope' | 'timeout' | 'network_error',
   ) { super(message) }
+}
+
+export interface AccountVerification {
+  challenge: string
+  code: string
+  serverUrl: string
 }
 
 function validateTokens(value: unknown): TokenPair {
@@ -833,16 +1101,11 @@ function parseAuthorizedPeer(value: unknown): AuthorizedPeerDevice {
 }
 
 function parseIceServer(value: unknown): RtcIceServer {
-  const item = requireRecord(value, 'ICE server')
-  const urls = item.urls
-  if (typeof urls !== 'string' && !(Array.isArray(urls) && urls.every(url => typeof url === 'string'))) {
+  const parsed = parseRtcIceServer(value)
+  if (parsed === undefined) {
     throw new ServerApiError('INVALID_MESSAGE', 'The Server returned an invalid ICE server.', false)
   }
-  return {
-    urls,
-    ...(typeof item.username === 'string' ? { username: item.username } : {}),
-    ...(typeof item.credential === 'string' ? { credential: item.credential } : {}),
-  }
+  return parsed
 }
 
 function isIdentityKey(value: string): boolean {
@@ -854,8 +1117,12 @@ function isIdentityKey(value: string): boolean {
   }
 }
 
+function isAccountRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 function requireRecord(value: unknown, name: string): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isAccountRecord(value)) {
     throw new ServerApiError('INVALID_MESSAGE', `The Server returned invalid ${name} data.`, false)
   }
   return value as Record<string, unknown>

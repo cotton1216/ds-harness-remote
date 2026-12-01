@@ -65,9 +65,49 @@ it('freezes one encrypted submission across response loss/restart and adopts cre
     await resumed.status();
     resumed.close();
     const next = f.create();
-    await next.status();
+    expect(await next.status()).toBeUndefined();
     expect(f.adopt).toHaveBeenCalledTimes(1);
     await next.discard();
+    await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+it('removes host-pairing.json once completed credentials are adopted and stops terminal status polling/writes', async () => {
+    const f = await setup();
+    const pairing = f.create();
+    await pairing.start();
+    await pairing.status();
+    const callsBeforeConfirm = f.fetcher.mock.calls.length;
+    const completed = await pairing.confirm(f.session.sessionId, '00123456');
+    expect(completed).toMatchObject({ state: 'completed', localSaved: true, canRetry: false });
+    expect(f.adopt).toHaveBeenCalledTimes(1);
+    const file = join(f.directory, 'host-pairing.json');
+    await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
+    const callsAfterConfirm = f.fetcher.mock.calls.length;
+    expect(callsAfterConfirm).toBe(callsBeforeConfirm + 1);
+    expect(await pairing.status()).toBeUndefined();
+    expect(f.fetcher.mock.calls.length).toBe(callsAfterConfirm);
+
+    // A failed terminal session stays readable once without rewriting disk or polling the server on repeated status checks.
+    const failed = f.create();
+    await failed.start();
+    f.fail();
+    expect(await failed.status()).toMatchObject({ state: 'failed', canRetry: false });
+    const rawFailedBefore = await readFile(file, 'utf8');
+    const callsAtFailed = f.fetcher.mock.calls.length;
+    expect(await failed.status()).toMatchObject({ state: 'failed', canRetry: false });
+    expect(f.fetcher.mock.calls.length).toBe(callsAtFailed);
+    expect(await readFile(file, 'utf8')).toBe(rawFailedBefore);
+
+    // Legacy 0.6.6 completed+localSaved files are cleaned up on load instead of lingering for 5 minutes.
+    await writeFile(file, JSON.stringify({
+        serverUrl: 'http://127.0.0.1:8081',
+        deviceId: f.identity.deviceId,
+        session: f.session,
+        state: 'completed',
+        localSaved: true,
+    }));
+    const callsBeforeLegacy = f.fetcher.mock.calls.length;
+    expect(await f.create().status()).toBeUndefined();
+    expect(f.fetcher.mock.calls.length).toBe(callsBeforeLegacy);
     await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 it('rejects terminal/stale sessions and changed Host keys before any adoption', async () => {
@@ -81,8 +121,9 @@ it('rejects terminal/stale sessions and changed Host keys before any adoption', 
     await expect(p.confirm('019a0000-0000-7000-8000-000000000002', '00123456')).rejects.toMatchObject({ code: 'PAIRING_CLOSED' });
     expect(f.submissions).toHaveLength(0);
     expect(f.adopt).not.toHaveBeenCalled();
+    f.fetcher.mockResolvedValueOnce(Response.json({ capabilities: {} }));
     f.fetcher.mockResolvedValueOnce(Response.json({ ...f.session, host: { ...f.host, identityKey: vectors.devicePublicKey } }));
-    await expect(p.start()).rejects.toThrow();
+    await expect(p.start()).rejects.toMatchObject({ code: 'PAIRING_IDENTITY_INVALID' });
 });
 it('persists Host-only policy and authorization metadata through refresh and legacy ownership validation', async () => {
     const f = await setup();
@@ -101,8 +142,18 @@ it('persists Host-only policy and authorization metadata through refresh and leg
     await restored.clearAuthorization();
     await restored.loadStoredPolicy();
     expect(restored.pairingHostOnly()).toBe(true);
+    const identities = new IdentityStore({ directory: f.directory, role: 'host' });
+    const recoveredIdentity = await identities.reset('Host');
+    restored.bindIdentity(recoveredIdentity);
+    await restored.loadStoredPolicy();
+    expect(restored.pairingHostOnly()).toBe(true);
     await writeFile(join(f.directory, 'pairing-host-only.json'), '{"hostOnly":false}');
     await expect(assertOwnedRemoteStorage(f.directory)).rejects.toThrow();
+    const loggedOutIdentity = await identities.reset('Host', { clearPairingPolicy: true });
+    expect(loggedOutIdentity.deviceId).not.toBe(recoveredIdentity.deviceId);
+    restored.bindIdentity(loggedOutIdentity);
+    await restored.loadStoredPolicy();
+    expect(restored.pairingHostOnly()).toBe(false);
     api.close();
     restored.close();
 });
@@ -134,4 +185,58 @@ it('preserves full JSON QR compatibility when compact discovery is absent', asyn
     const pairing = f.create();
     expect(JSON.parse((await pairing.start()).qrPayload!)).toMatchObject({ type: 'dsh.remote.pairing', ...f.session });
     pairing.close();
+});
+
+it('discards a completed pairing after another instance clears authorization', async () => {
+    const f = await setup();
+    const url = 'http://127.0.0.1:8081';
+    const store = new ServerCredentialStore(f.directory);
+    const api = new HostServerApi(url, store);
+    api.bindIdentity(f.identity);
+    let notifyPending!: () => void;
+    let releaseResponse!: () => void;
+    const pending = new Promise<void>(resolve => { notifyPending = resolve; });
+    const resume = new Promise<void>(resolve => { releaseResponse = resolve; });
+    const pairing = new HostPairing(url, f.directory, f.identity, f.host,
+        (result, authorization) => api.adoptPairing(result, authorization), async (input, init) => {
+            const response = await f.fetcher(input, init);
+            if (String(input).endsWith('/confirm')) { notifyPending(); await resume; }
+            return response;
+        });
+    await pairing.start();
+    await pairing.status();
+    const confirming = pairing.confirm(f.session.sessionId, '00123456');
+    await pending;
+    try { await new ServerCredentialStore(f.directory).clear(); }
+    finally { releaseResponse(); }
+    await expect(confirming).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' });
+    expect(await store.load(url, f.identity.deviceId)).toBeUndefined();
+    expect(await store.pairingHostOnly()).toBe(false);
+});
+
+it('keeps pending pairing files readable by the strict v1 reader', async () => {
+    const f = await setup();
+    const p = f.create();
+    await p.start();
+    await p.status();
+    const saved = JSON.parse(await readFile(join(f.directory, 'host-pairing.json'), 'utf8'));
+    expect(Object.keys(saved).sort()).toEqual(['deviceId', 'localSaved', 'mobile', 'serverUrl', 'session', 'state']);
+    p.close();
+});
+
+it('never adopts an unversioned pending v1 pairing after a logout and restart', async () => {
+    const f = await setup();
+    const url = 'http://127.0.0.1:8081';
+    const store = new ServerCredentialStore(f.directory);
+    const api = new HostServerApi(url, store);
+    api.bindIdentity(f.identity);
+    const file = join(f.directory, 'host-pairing.json');
+    await writeFile(file, JSON.stringify({ serverUrl: url, deviceId: f.identity.deviceId, session: f.session,
+        state: 'claimed', localSaved: false }), { mode: 0o600 });
+    await store.clear();
+    const resumed = new HostPairing(url, f.directory, f.identity, f.host,
+        (result, authorization) => api.adoptPairing(result, authorization), f.fetcher);
+    await expect(resumed.confirm(f.session.sessionId, '00123456')).rejects.toMatchObject({ code: 'PAIRING_CLOSED' });
+    expect(await store.load(url, f.identity.deviceId)).toBeUndefined();
+    expect(f.fetcher).not.toHaveBeenCalled();
 });

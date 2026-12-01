@@ -1,7 +1,8 @@
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { createRequire } from 'node:module'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtemp, mkdir, writeFile, rm, utimes, symlink } from 'node:fs/promises'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtemp, mkdir, writeFile, rm, utimes, symlink, truncate } from 'node:fs/promises'
+import { MAX_AGENT_ACP_TRANSFER_BYTES } from '@dsh-remote/protocol'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
@@ -9,6 +10,7 @@ import {
   discoverAntigravitySessions,
   discoverAntigravityWorkspaces,
   loadTranscriptEvents,
+  loadTranscriptPage,
 } from '../src/acp/adapters/antigravity/transcript-loader.js'
 
 let base: string
@@ -108,6 +110,63 @@ describe('TranscriptLoader', () => {
               { name: 'view_file', callId: '2:view_file' },
               { name: 'tool', callId: '2:tool' },
             ])
+            const toolResults = events.filter((e) => e.event.type === 'tool/result')
+            expect(toolResults.map((e) => e.event.data)).toMatchObject([
+              { message: { source: { kind: 'tool', callId: '2:view_file' }, content: [{ type: 'tool-result', toolCallId: '2:view_file' }] } },
+              { message: { source: { kind: 'tool', callId: '2:tool' }, content: [{ type: 'tool-result', toolCallId: '2:tool' }] } },
+            ])
+          },
+        },
+        {
+          name: 'hydrates settled tool results, error status, and disambiguates duplicate tool names per step',
+          run: async () => {
+            await writeTranscript('tool-results', [
+              { type: 'USER_INPUT', step_index: 1, created_at: createdAt, content: 'Run tools' },
+              {
+                type: 'PLANNER_RESPONSE',
+                step_index: 2,
+                created_at: createdAt,
+                tool_calls: [
+                  { name: 'run_command', args: { cmd: 'ls' }, status: 'SUCCESS', result: 'ok.txt' },
+                  { name: 'run_command', args: { cmd: 'false' }, status: 'ERROR', result: { code: 1 } },
+                  { name: 'read_file', args: {}, status: 'EXECUTING' },
+                ],
+              },
+            ])
+            const events = await loadTranscriptEvents('tool-results', 'antigravity:tool-results', base)
+            const calls = events.filter((e) => e.event.type === 'tool/call')
+            const results = events.filter((e) => e.event.type === 'tool/result')
+            expect(calls.map((e) => (e.event.data as { callId: string }).callId)).toEqual([
+              '2:run_command',
+              '2:run_command:1',
+              '2:read_file',
+            ])
+            expect(results.map((e) => e.event.data)).toMatchObject([
+              {
+                message: {
+                  source: { kind: 'tool', callId: '2:run_command' },
+                  content: [{ type: 'tool-result', toolCallId: '2:run_command', content: [{ type: 'text', text: 'ok.txt' }] }],
+                },
+              },
+              {
+                message: {
+                  source: { kind: 'tool', callId: '2:run_command:1' },
+                  content: [{ type: 'tool-result', toolCallId: '2:run_command:1', content: [{ type: 'text', text: '{"code":1}' }], isError: true }],
+                },
+              },
+            ])
+          },
+        },
+        {
+          name: 'rejects oversized transcripts with ACP_HISTORY_TOO_LARGE instead of returning empty',
+          run: async () => {
+            const path = await writeTranscript('oversized-conversation', [
+              { type: 'USER_INPUT', step_index: 1, created_at: createdAt, content: 'big' },
+            ])
+            await truncate(path, MAX_AGENT_ACP_TRANSFER_BYTES + 1)
+            await expect(
+              loadTranscriptEvents('oversized-conversation', 'antigravity:oversized-conversation', base),
+            ).rejects.toMatchObject({ code: 'ACP_HISTORY_TOO_LARGE' })
           },
         },
       ],
@@ -279,6 +338,194 @@ describe('TranscriptLoader', () => {
     expect(await loadTranscriptEvents('..\\outside-session', 'remote', brain)).toEqual([])
     expect(await loadTranscriptEvents('linked-session', 'remote', brain)).toEqual([])
     expect(await discoverAntigravitySessions('', 10, brain, join(base, 'missing.db'))).toEqual([])
+  })
+
+  it('reads transcript first lines longer than 4096 bytes with multi-byte UTF-8 and bounds oversized lines (#466)', async () => {
+    const longPrefix = '中文前缀🚀'.repeat(1000) // ~16 KB (> 4096B) crossing chunk boundaries
+    await writeTranscript('long-first-line', [
+      { type: 'USER_INPUT', step_index: 1, created_at: createdAt, content: `${longPrefix}\nrest` },
+    ])
+    await writeTranscript('oversized-first-line', [
+      { type: 'USER_INPUT', step_index: 1, created_at: createdAt, content: 'x'.repeat(260 * 1024) },
+    ])
+
+    // 1) Filesystem fallback discovery (no SQLite DB)
+    const fallbackSessions = await discoverAntigravitySessions('', 10, base, join(base, 'missing.db'))
+    expect(fallbackSessions.map(s => s.conversationId)).toEqual(['long-first-line'])
+    expect(fallbackSessions[0]?.title).toBe(longPrefix.slice(0, 40))
+
+    // 2) SQLite empty-title fallback (readTranscriptSummary)
+    const workspace = join(base, 'ws')
+    await mkdir(workspace)
+    const { db, dbPath } = createDatabase()
+    try {
+      const insert = db.prepare('INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?)')
+      insert.run('long-first-line', '', JSON.stringify([pathToFileURL(workspace).href]), 0, createdAt)
+      insert.run('oversized-first-line', '', JSON.stringify([pathToFileURL(workspace).href]), 0, createdAt)
+    } finally {
+      db.close()
+    }
+    const dbSessions = await discoverAntigravitySessions(workspace, 10, base, dbPath)
+    expect(dbSessions).toHaveLength(1)
+    expect(dbSessions[0]?.conversationId).toBe('long-first-line')
+    expect(dbSessions[0]?.title).toBe(longPrefix.slice(0, 40))
+  })
+
+  it('supports reverse-chunk pagination, lazy image loading, per-page byte checks, and bounded full reads', async () => {
+    await runScenarios(
+      [
+        {
+          name: 'paginates multi-turn transcripts backwards across 64 KiB UTF-8 chunk boundaries with unique turns and strictly decreasing oldestSeq',
+          run: async () => {
+            const longText = '中文边界🚀'.repeat(6_000) // ~78 KB per turn (> 64 KiB chunk)
+            const records = [
+              { type: 'USER_INPUT', step_index: 1, created_at: createdAt, content: `u1:${longText}` },
+              { type: 'PLANNER_RESPONSE', step_index: 2, created_at: createdAt, content: `a1:${longText}` },
+              { type: 'USER_INPUT', step_index: 3, created_at: createdAt, content: 'u2' },
+              {
+                type: 'PLANNER_RESPONSE',
+                step_index: 4,
+                created_at: createdAt,
+                tool_calls: [{ name: 'read_file', args: { path: 'a.txt' }, status: 'SUCCESS', result: 'ok' }],
+                content: 'a2',
+              },
+              { type: 'USER_INPUT', step_index: 5, created_at: createdAt, content: 'u3' },
+              { type: 'PLANNER_RESPONSE', step_index: 6, created_at: createdAt, content: 'a3' },
+            ]
+            await writeTranscript('paged-conv', records)
+
+            const collectedSeqs: number[] = []
+            const collectedTexts: string[] = []
+            const turnStarts: number[] = []
+            let beforeSeq: number | undefined
+            let pages = 0
+            while (true) {
+              pages += 1
+              const page = await loadTranscriptPage('paged-conv', 'antigravity:paged-conv', {
+                baseDir: base,
+                maxMessages: 2,
+                ...(beforeSeq === undefined ? {} : { beforeSeq }),
+              })
+              expect(page.events.length).toBeGreaterThan(0)
+              const pageSeqs = page.events.map(e => e.event.seq)
+              for (let i = 1; i < pageSeqs.length; i += 1) {
+                expect(pageSeqs[i]!).toBeGreaterThan(pageSeqs[i - 1]!)
+              }
+              if (beforeSeq !== undefined) {
+                expect(page.oldestSeq!).toBeLessThan(beforeSeq)
+                expect(pageSeqs.every(s => s < beforeSeq!)).toBe(true)
+              }
+              collectedSeqs.unshift(...pageSeqs)
+              collectedTexts.unshift(
+                ...page.events.flatMap(e => {
+                  if (e.event.type === 'user/message') {
+                    return [(e.event.data as { content: Array<{ text?: string }> }).content[0]?.text ?? '']
+                  }
+                  if (e.event.type === 'assistant/message') {
+                    return [(e.event.data as { message: { content: Array<{ text?: string }> } }).message.content[0]?.text ?? '']
+                  }
+                  return []
+                }),
+              )
+              turnStarts.push(
+                ...page.events.filter(e => e.event.type === 'turn/start').map(e => (e.event.data as { turn: number }).turn),
+              )
+              if (!page.hasMore) break
+              beforeSeq = page.oldestSeq
+              if (pages > 10) throw new Error('Pagination did not terminate')
+            }
+
+            expect(pages).toBe(4)
+            expect(new Set(collectedSeqs).size).toBe(collectedSeqs.length)
+            expect(new Set(turnStarts).size).toBe(turnStarts.length)
+            expect(collectedTexts).toEqual([`u1:${longText}`, `a1:${longText}`, 'u2', 'a2', 'u3', 'a3'])
+
+            // Mid-line beforeSeq aligns cleanly to the containing line and drops >= beforeSeq events.
+            const firstPage = await loadTranscriptPage('paged-conv', 'antigravity:paged-conv', {
+              baseDir: base,
+              maxMessages: 2,
+            })
+            const midSeq = firstPage.oldestSeq! + 1
+            const midPage = await loadTranscriptPage('paged-conv', 'antigravity:paged-conv', {
+              baseDir: base,
+              beforeSeq: midSeq,
+              maxMessages: 2,
+            })
+            expect(midPage.events.every(e => e.event.seq < midSeq)).toBe(true)
+            expect(midPage.events.some(e => e.event.seq === firstPage.oldestSeq!)).toBe(true)
+          },
+        },
+        {
+          name: 'lazily loads images only for USER_INPUT records included in the current page',
+          run: async () => {
+            const oldImg = '/tmp/dsh-remote-agy-images/old.png'
+            const newImg = '/tmp/dsh-remote-agy-images/new.png'
+            const wrapImg = (text: string, img: string) =>
+              `${text}\n<AGY_REMOTE_IMAGES>\nUser attached images.\n${JSON.stringify([img])}\n</AGY_REMOTE_IMAGES>`
+            await writeTranscript('lazy-img-conv', [
+              { type: 'USER_INPUT', step_index: 1, created_at: createdAt, content: wrapImg('old prompt', oldImg) },
+              { type: 'PLANNER_RESPONSE', step_index: 2, created_at: createdAt, content: 'old reply' },
+              { type: 'USER_INPUT', step_index: 3, created_at: createdAt, content: wrapImg('new prompt', newImg) },
+              { type: 'PLANNER_RESPONSE', step_index: 4, created_at: createdAt, content: 'new reply' },
+            ])
+            const readImage = vi.fn(async (_cid: string, imgPath: string) => ({
+              type: 'image',
+              mimeType: 'image/png',
+              data: 'AQID',
+              attachment: { attachmentId: `agy-image:${imgPath}`, mediaType: 'image/png', bytes: 3 },
+            }))
+
+            const page1 = await loadTranscriptPage('lazy-img-conv', 'antigravity:lazy-img-conv', {
+              baseDir: base,
+              maxMessages: 2,
+              readImage,
+            })
+            expect(page1.hasMore).toBe(true)
+            expect(readImage).toHaveBeenCalledTimes(1)
+            expect(readImage).toHaveBeenCalledWith('lazy-img-conv', newImg)
+
+            const page2 = await loadTranscriptPage('lazy-img-conv', 'antigravity:lazy-img-conv', {
+              baseDir: base,
+              beforeSeq: page1.oldestSeq,
+              maxMessages: 2,
+              readImage,
+            })
+            expect(page2.hasMore).toBe(false)
+            expect(readImage).toHaveBeenCalledTimes(2)
+            expect(readImage).toHaveBeenLastCalledWith('lazy-img-conv', oldImg)
+          },
+        },
+        {
+          name: 'rejects single page exceeding maxPageBytes with ACP_HISTORY_TOO_LARGE and retains trailing turns on unpaginated loadTranscriptEvents',
+          run: async () => {
+            await writeTranscript('budget-conv', [
+              { type: 'USER_INPUT', step_index: 1, created_at: createdAt, content: 'old:' + 'a'.repeat(4000) },
+              { type: 'PLANNER_RESPONSE', step_index: 2, created_at: createdAt, content: 'old-reply:' + 'b'.repeat(4000) },
+              { type: 'USER_INPUT', step_index: 3, created_at: createdAt, content: 'new:' + 'c'.repeat(2000) },
+              { type: 'PLANNER_RESPONSE', step_index: 4, created_at: createdAt, content: 'new-reply:' + 'd'.repeat(2000) },
+            ])
+
+            await expect(loadTranscriptPage('budget-conv', 'antigravity:budget-conv', {
+              baseDir: base,
+              maxMessages: 2,
+              maxPageBytes: 512,
+            })).rejects.toMatchObject({ code: 'ACP_HISTORY_TOO_LARGE' })
+
+            const retained = await loadTranscriptEvents('budget-conv', 'antigravity:budget-conv', base, {
+              maxBytes: 6000,
+            })
+            const userTexts = retained
+              .filter(e => e.event.type === 'user/message')
+              .map(e => (e.event.data as { content: Array<{ text?: string }> }).content[0]?.text)
+            expect(userTexts).toEqual(['new:' + 'c'.repeat(2000)])
+          },
+        },
+      ],
+      async () => {
+        await cleanupContract2()
+        await prepareContract1()
+      },
+    )
   })
 
 })

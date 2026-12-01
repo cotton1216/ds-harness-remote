@@ -2,12 +2,15 @@ import { randomUUID } from 'node:crypto'
 import type { Server } from 'node:http'
 import { WebSocket, WebSocketServer } from 'ws'
 import {
+  ATTENTION_SIGNAL_CAPABILITY,
   createControlFrame,
   decodeControlFrame,
+  hostAttentionSignalPayloadSchema,
   MAX_CONTROL_FRAME_BYTES,
   MAX_RELAY_FRAME_BYTES,
   SERVER_SHUTDOWN_CLOSE_CODE,
   SERVER_SHUTDOWN_CLOSE_REASON,
+  type AttentionDigest,
   type ControlFrame,
   type HelloPayload,
   type ConnectRequestPayload,
@@ -25,6 +28,10 @@ export interface GatewayOptions extends GatewayTimingOptions {
   logger?: Logger
   /** Advertise `transport.turn` (and accept TURN credential requests). */
   turnEnabled?: boolean
+  /** Called when an online Host updates its accepted `AttentionDigest`. */
+  onAttentionSignal?: (hostId: string, hostName: string, digest: AttentionDigest) => void
+  /** Called when a Host disconnects, is replaced, or is invalidated. */
+  onAttentionClear?: (hostId: string) => void
 }
 
 /**
@@ -35,19 +42,26 @@ export interface GatewayOptions extends GatewayTimingOptions {
  */
 type ConnectionState = 'awaiting_hello' | 'authenticated' | 'closing' | 'closed'
 
-type Peer = { ws: WebSocket; id: string; role: 'host' | 'client'; capabilities: string[]; version: string; lastPong: number; nonce?: string; evictedTombstoneUntil?: number }
+type Peer = { ws: WebSocket; id: string; role: 'host' | 'client'; capabilities: string[]; version: string; lastPong: number; pendingNonces: string[]; evictedTombstoneUntil?: number }
 type Link = { id: string; host: string; client: string; stage: 'pending' | 'accepted' | 'handshake' | 'ready'; created: number; counters: Map<string, number>; preferredTransports: TransportName[]; iceCandidates: number }
 type DroppedLink = { host: string; client: string; expiresAt: number; droppedFrames: number }
+type HostAttentionState = { digest?: AttentionDigest; lastRevision: number; tokens: number; lastRefillAt: number }
 
 /** Keep tombstones long enough for late in-flight frames to drain without CONNECTION_NOT_FOUND storms. */
 const DROPPED_LINK_TTL_MS = 300_000
 const MAX_DROPPED_LINKS_PER_HOST = 64
 const MAX_DROPPED_LINKS = 16_384
 
+/** Per-host silent token-bucket throttle for `host.attention.signal` (never disconnects Host). */
+const ATTENTION_SIGNAL_BURST = 5
+const ATTENTION_SIGNAL_REFILL_PER_SEC = 1
+
 /** Protocol v1 default: at most 256 ICE candidates per logical connection. */
 export const MAX_ICE_CANDIDATES_PER_CONNECTION = 256
-/** Mirrors docs/protocol.md: Clients use max(server, local) and default to 12 s. */
+/** Default fallback budget when TURN is enabled (or WebRTC is disabled). */
 const WEBRTC_FALLBACK_TIMEOUT_MS = 12_000
+/** Shorter fallback budget when only direct LAN/P2P paths are available without TURN. */
+const DIRECT_ONLY_WEBRTC_FALLBACK_TIMEOUT_MS = 3_000
 const SUPPORTED_TRANSPORTS = ['transport.lan', 'transport.p2p', 'transport.turn', 'transport.relay'] as const
 const TRANSPORT_NAMES = ['lan', 'p2p', 'turn', 'relay'] as const
 type TransportName = (typeof TRANSPORT_NAMES)[number]
@@ -109,9 +123,12 @@ export class Gateway {
   readonly peers = new Map<string, Peer>()
   private links = new Map<string, Link>()
   private droppedLinks = new Map<string, DroppedLink>()
+  private attentionStates = new Map<string, HostAttentionState>()
   private wss = new WebSocketServer({ noServer: true, maxPayload: MAX_RELAY_FRAME_BYTES, perMessageDeflate: false })
   private heartbeat: ReturnType<typeof setInterval>
   private closed = false
+  private readonly onAttentionSignal?: (hostId: string, hostName: string, digest: AttentionDigest) => void
+  private readonly onAttentionClear?: (hostId: string) => void
   readonly turnEnabled: boolean
   readonly helloTimeoutMs: number
   readonly heartbeatIntervalMs: number
@@ -132,6 +149,10 @@ export class Gateway {
     this.maxFramesPerSec = normalizeMaxFramesPerSec(options.maxFramesPerSec)
     this.logger = options.logger ?? new Logger('gateway', options.logLevel ?? 'info')
     this.turnEnabled = options.turnEnabled === true
+    this.onAttentionSignal = options.onAttentionSignal
+    this.onAttentionClear = options.onAttentionClear
+    const publicUrl = new URL(origin)
+    const portlessOrigin = publicUrl.port === '' ? undefined : `${publicUrl.protocol}//${publicUrl.hostname}`
 
     store.onInvalidate = id => this.disconnect(id, 'AUTH_INVALID')
     server.on('upgrade', (req, socket, head) => {
@@ -139,7 +160,12 @@ export class Gateway {
       // The route still requires an exact match: a query string is rejected
       // (exactly as before) but only its parsed pathname is ever logged.
       const pathRejected = req.url !== '/ws/v1/connect'
-      const originRejected = Boolean(req.headers.origin) && req.headers.origin !== origin
+      const requestOrigin = req.headers.origin
+      // HarmonyOS NetStack omits the port from its generated Origin. Browser
+      // WebSocket clients cannot set the companion header.
+      const harmonyOrigin = portlessOrigin !== undefined && requestOrigin === portlessOrigin
+        && req.headers['x-dsh-native-origin'] === origin
+      const originRejected = Boolean(requestOrigin) && requestOrigin !== origin && !harmonyOrigin
       if (pathRejected || originRejected || this.wss.clients.size >= 256) {
         this.logger.warn('ws_upgrade_rejected', {
           // Parsed pathname only: the raw URL may carry credentials in its query.
@@ -172,8 +198,10 @@ export class Gateway {
           this.disconnect(peer.id, 'CONNECTION_FAILED')
           continue
         }
-        peer.nonce = randomUUID()
-        this.send(peer, createControlFrame('ping', { nonce: peer.nonce }))
+        const nonce = randomUUID()
+        peer.pendingNonces.push(nonce)
+        if (peer.pendingNonces.length > 2) peer.pendingNonces.shift()
+        this.send(peer, createControlFrame('ping', { nonce }))
       }
       for (const link of this.links.values()) {
         if (link.stage !== 'ready' && Date.now() - link.created > 30_000) this.drop(link, 'CONNECTION_FAILED')
@@ -227,7 +255,7 @@ export class Gateway {
   }
 
   private isDroppedLinkFrame(peer: Peer, frame: ControlFrame): boolean {
-    if (frame.type === 'ping' || frame.type === 'pong' || frame.type === 'connect.request') return false
+    if (frame.type === 'ping' || frame.type === 'pong' || frame.type === 'connect.request' || frame.type === 'host.attention.signal') return false
     const p = frame.payload as Record<string, unknown>
     const id = p.connectionId
     if (typeof id !== 'string' || this.links.has(id)) return false
@@ -272,6 +300,8 @@ export class Gateway {
   disconnect(id: string, code: string): void {
     const peer = this.peers.get(id)
     this.peers.delete(id)
+    this.attentionStates.delete(id)
+    this.onAttentionClear?.(id)
     for (const link of this.links.values()) if (link.host === id || link.client === id) this.drop(link, code)
     if (!peer) return
     this.logger.info('ws_peer_disconnected', { peerId: id, code })
@@ -287,21 +317,32 @@ export class Gateway {
   }
 
   /**
-   * Authorize a REST `/api/v1/turn/credentials` request. Only the two devices
-   * of an active logical connection may obtain credentials, and only while
-   * that connection is still being established.
+   * Authorize a REST `/api/v1/turn/credentials` request. Only the two live
+   * devices of an active logical connection may obtain credentials: either
+   * while the connection is being established (`accepted`/`handshake`) or
+   * during an authenticated in-band transport upgrade (`ready`) when the link
+   * negotiated at least one WebRTC transport (`lan`/`p2p`/`turn`).
    */
   authorizeIce(deviceId: string, connectionId: string): boolean {
     const link = this.links.get(connectionId)
     if (link === undefined) return false
     if (link.host !== deviceId && link.client !== deviceId) return false
-    if (link.stage !== 'accepted' && link.stage !== 'handshake') return false
+    if (link.stage === 'pending') return false
+    if (link.stage === 'ready' && !link.preferredTransports.some(transport => transport !== 'relay')) return false
     const owner = this.store.get(deviceId).accountId
     return this.peers.has(link.host) && this.peers.has(link.client)
       && this.store.owns(link.host, owner) && this.store.owns(link.client, owner)
   }
+  attentionDigest(deviceId: string): AttentionDigest | undefined {
+    if (!this.peers.has(deviceId)) return undefined
+    const digest = this.attentionStates.get(deviceId)?.digest
+    return digest ? { ...digest } : undefined
+  }
   private supportedCapabilities(): string[] {
-    return SUPPORTED_TRANSPORTS.filter(capability => capability !== 'transport.turn' || this.turnEnabled)
+    return [
+      ...SUPPORTED_TRANSPORTS.filter(capability => capability !== 'transport.turn' || this.turnEnabled),
+      ATTENTION_SIGNAL_CAPABILITY,
+    ]
   }
   private negotiatedCapabilities(offered: readonly string[]): string[] {
     return this.supportedCapabilities().filter(capability => offered.includes(capability))
@@ -431,7 +472,7 @@ export class Gateway {
           // Keep the negotiated set (what hello.ack advertises), so a link can
           // never coordinate a transport this Server did not offer — e.g. TURN
           // while no TURN deployment is configured.
-          peer = { ws, id: device.deviceId, role: device.role, capabilities: this.negotiatedCapabilities(p.capabilities), version: p.clientVersion ?? device.clientVersion, lastPong: Date.now() }
+          peer = { ws, id: device.deviceId, role: device.role, capabilities: this.negotiatedCapabilities(p.capabilities), version: p.clientVersion ?? device.clientVersion, lastPong: Date.now(), pendingNonces: [] }
           this.peers.set(peer.id, peer)
           this.logger.info('ws_hello_authenticated', {
             deviceId: safeText(peer.id),
@@ -439,6 +480,11 @@ export class Gateway {
             clientVersion: safeText(peer.version),
             capabilities: peer.capabilities.filter(capability => typeof capability === 'string' && SAFE_TEXT.test(capability)).slice(0, 8),
           })
+          const webrtcEnabled = peer.capabilities.some(capability =>
+            capability === 'transport.lan' || capability === 'transport.p2p' || capability === 'transport.turn')
+          const webrtcFallbackTimeoutMs = webrtcEnabled && !this.turnEnabled
+            ? DIRECT_ONLY_WEBRTC_FALLBACK_TIMEOUT_MS
+            : WEBRTC_FALLBACK_TIMEOUT_MS
           this.send(peer, createControlFrame('hello.ack', {
             protocol: 1,
             serverVersion: 'self-hosted/0.1.0',
@@ -446,9 +492,9 @@ export class Gateway {
             heartbeatIntervalMs: this.heartbeatIntervalMs,
             maxControlFrameBytes: MAX_CONTROL_FRAME_BYTES,
             maxRelayFrameBytes: MAX_RELAY_FRAME_BYTES,
-            capabilities: this.negotiatedCapabilities(p.capabilities),
-            webrtcEnabled: true,
-            webrtcFallbackTimeoutMs: WEBRTC_FALLBACK_TIMEOUT_MS,
+            capabilities: peer.capabilities,
+            webrtcEnabled,
+            webrtcFallbackTimeoutMs,
           }))
           return
         }
@@ -498,7 +544,14 @@ export class Gateway {
     const p = frame.payload as Record<string, unknown>
     if (frame.type === 'ping') { this.send(peer, createControlFrame('pong', { nonce: p.nonce })); return }
     if (frame.type === 'pong') {
-      if (peer.nonce && p.nonce === peer.nonce) { peer.lastPong = Date.now(); peer.nonce = undefined }
+      const nonce = typeof p.nonce === 'string' ? p.nonce : undefined
+      if (nonce !== undefined) {
+        const index = peer.pendingNonces.indexOf(nonce)
+        if (index !== -1) {
+          peer.lastPong = Date.now()
+          peer.pendingNonces.splice(0, index + 1)
+        }
+      }
       return
     }
     if (frame.type === 'connect.request') {
@@ -549,6 +602,10 @@ export class Gateway {
       }))
       return
     }
+    if (frame.type === 'host.attention.signal') {
+      this.handleAttentionSignal(peer, frame.payload)
+      return
+    }
     const id = p.connectionId
     const link = typeof id === 'string' ? this.links.get(id) : undefined
     if (!link || (peer.id !== link.host && peer.id !== link.client)) throw new ApiError('CONNECTION_NOT_FOUND')
@@ -588,6 +645,54 @@ export class Gateway {
       link.counters.set(peer.id, counter)
     } else throw new ApiError('INVALID_MESSAGE')
     this.send(other, frame)
+  }
+  /**
+   * Handle zero-plaintext `host.attention.signal` from an authenticated Host
+   * that negotiated `attention.signal.v1`. Monotonic revisions always refresh
+   * the cached `AttentionDigest` (so `/api/v1/devices` and `/presence` never
+   * serve stale counts), while excess non-priority updates have their
+   * downstream notification fan-out (`onAttentionSignal` / webhook) silently
+   * throttled by a per-host token bucket instead of throwing `RATE_LIMITED`
+   * (which would tear down the entire Host Control WebSocket).
+   */
+  private handleAttentionSignal(peer: Peer, rawPayload: unknown): void {
+    if (peer.role !== 'host') throw new ApiError('MEMBERSHIP_REQUIRED')
+    if (!peer.capabilities.includes(ATTENTION_SIGNAL_CAPABILITY)) throw new ApiError('CAPABILITY_NOT_SUPPORTED')
+    const { digest } = hostAttentionSignalPayloadSchema.parse(rawPayload)
+    const now = Date.now()
+    let state = this.attentionStates.get(peer.id)
+    if (state === undefined) {
+      state = {
+        lastRevision: -1,
+        tokens: ATTENTION_SIGNAL_BURST,
+        lastRefillAt: now,
+      }
+      this.attentionStates.set(peer.id, state)
+    }
+    if (digest.revision <= state.lastRevision) return
+
+    state.lastRevision = digest.revision
+    state.digest = digest
+
+    const elapsedMs = Math.max(0, now - state.lastRefillAt)
+    state.tokens = Math.min(
+      ATTENTION_SIGNAL_BURST,
+      state.tokens + (elapsedMs / 1000) * ATTENTION_SIGNAL_REFILL_PER_SEC,
+    )
+    state.lastRefillAt = now
+
+    const isPriority = digest.urgency === 'critical' || digest.urgentKind === 'clear'
+    if (state.tokens < 1 && !isPriority) {
+      this.logger.debug('ws_attention_signal_throttled', {
+        peerId: safeText(peer.id),
+        revision: digest.revision,
+      })
+      return
+    }
+
+    state.tokens = Math.max(0, state.tokens - 1)
+    const hostName = this.store.get(peer.id).descriptor.name
+    this.onAttentionSignal?.(peer.id, hostName, digest)
   }
   /**
    * Forward WebRTC signaling only while the logical connection is being
@@ -643,6 +748,12 @@ export class Gateway {
     this.closed = true
     clearInterval(this.heartbeat)
     this.logger.info('ws_gateway_closing', { clientCount: this.wss.clients.size })
+    // A planned shutdown must not report each closing peer as CONNECTION_FAILED.
+    for (const id of this.attentionStates.keys()) this.onAttentionClear?.(id)
+    this.attentionStates.clear()
+    this.peers.clear()
+    this.links.clear()
+    this.droppedLinks.clear()
     for (const ws of this.wss.clients) {
       // Give resumable clients an explicit, unambiguous shutdown signal. A
       // process restart is different from heartbeat failure (4001) and from

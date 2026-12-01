@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
 import { z } from 'zod'
-import { accountDeviceDescriptorSchema, deviceRegistrationRequestSchema, deviceRefreshRequestSchema, PROTOCOL_VERSION } from '@dsh-remote/protocol'
+import { MAX_DEVICE_NAME_LENGTH, accountDeviceDescriptorSchema, deviceRegistrationRequestSchema, deviceRefreshRequestSchema, parseWireJson, PROTOCOL_VERSION } from '@dsh-remote/protocol'
 import { ApiError, Store, hash, secret, validateAccounts, type AccountConfig } from './store.js'
 import { IamError, iamLogin, iamProfile, type IamConfig, type IamIdentity, type IamUser } from './iam.js'
 import { OidcError, oidcAuthorizeEndpoint, oidcConfigFromEnv, oidcIdentityFromCode, type OidcConfig } from './iam-oidc.js'
@@ -18,6 +18,7 @@ import {
   type AiserverDesktopConfig,
 } from './aiserver-desktop.js'
 import { Gateway } from './gateway.js'
+import { AttentionWebhookDispatcher, type AttentionWebhookOptions } from './attention-webhook.js'
 import { buildIceServers, parseIceConfig, type IceConfig } from './ice.js'
 import { Logger, type LogLevel } from './logger.js'
 import {
@@ -32,6 +33,7 @@ import {
   normalizeHeartbeatIntervalMs,
   normalizeHelloTimeoutMs,
   normalizeMaxFramesPerSec,
+  parseAttentionWebhookUrl,
 } from './config.js'
 
 export interface Config {
@@ -79,6 +81,8 @@ export interface Config {
    * key. Off by default: only enable it while migrating accounts deliberately.
    */
   allowDeviceRebind?: boolean
+  attentionWebhookUrl?: string
+  attentionWebhookOptions?: Omit<AttentionWebhookOptions, 'logger'>
 }
 
 /**
@@ -114,6 +118,7 @@ export {
   normalizeHeartbeatDisconnectMs,
   normalizeForceTerminateGraceMs,
   normalizeMaxFramesPerSec,
+  parseAttentionWebhookUrl,
   HELLO_TIMEOUT_MS_RANGE,
   HEARTBEAT_INTERVAL_MS_RANGE,
   HEARTBEAT_DISCONNECT_MS_MAX,
@@ -144,7 +149,7 @@ async function body(req: IncomingMessage): Promise<unknown> {
     if (length > 16384) throw new ApiError('FRAME_TOO_LARGE', 413)
     chunks.push(chunk)
   }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { throw new ApiError('INVALID_MESSAGE') }
+  try { return parseWireJson(Buffer.concat(chunks)) } catch { throw new ApiError('INVALID_MESSAGE') }
 }
 /**
  * Normalize one bare IPv4/IPv6 literal to a single canonical form. IPv4-mapped
@@ -266,6 +271,7 @@ export function createRemoteServer(config: Config) {
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('DSH_SERVER_PUBLIC_URL must be an HTTP(S) origin.')
   const trustedProxyIps = normalizeTrustedProxyIps(config.trustedProxyIps)
   const ice = config.ice ?? parseIceConfig({})
+  const attentionWebhookUrl = parseAttentionWebhookUrl(config.attentionWebhookUrl)
   // `iam: true` means "external identities are enabled", covering OIDC-only
   // deployments so their accounts are not disabled by the local-account pass.
   const store = new Store(config.dataFile, accounts, { iam: iam !== undefined || oidcConfig !== undefined, rebind: config.allowDeviceRebind === true })
@@ -430,6 +436,12 @@ export function createRemoteServer(config: Config) {
     })
   })
   const logger = new Logger('server', config.logLevel ?? 'info')
+  const attentionWebhook = attentionWebhookUrl
+    ? new AttentionWebhookDispatcher(attentionWebhookUrl, {
+        ...config.attentionWebhookOptions,
+        logger: logger.child('attention-webhook'),
+      })
+    : undefined
   // Normalize at this boundary as well: a programmatic caller may pass NaN,
   // Infinity or a negative value straight through the Config object.
   const timing = normalizeGatewayOptions({
@@ -444,9 +456,22 @@ export function createRemoteServer(config: Config) {
     logLevel: config.logLevel,
     logger: logger.child('gateway'),
     turnEnabled: ice.turnUrls.length > 0,
+    onAttentionSignal: attentionWebhook
+      ? (hostId, hostName, digest) => attentionWebhook.notify(hostId, hostName, digest)
+      : undefined,
+    onAttentionClear: attentionWebhook
+      ? hostId => attentionWebhook.cancel(hostId)
+      : undefined,
   })
   function descriptor(d: ReturnType<Store['get']>) {
-    return { ...d.descriptor, membershipId: `account:${d.accountId.slice(0, 16)}`, online: gateway.peers.has(d.descriptor.deviceId), lastSeenAt: d.lastSeenAt }
+    const attentionDigest = gateway.attentionDigest(d.descriptor.deviceId)
+    return {
+      ...d.descriptor,
+      membershipId: `account:${d.accountId.slice(0, 16)}`,
+      online: gateway.peers.has(d.descriptor.deviceId),
+      lastSeenAt: d.lastSeenAt,
+      ...(attentionDigest !== undefined ? { attentionDigest } : {}),
+    }
   }
   function paginationLimit(requestUrl: URL): number {
     const raw = requestUrl.searchParams.get('limit')
@@ -638,6 +663,29 @@ export function createRemoteServer(config: Config) {
       const accountId = redeemRegistrationCode(request.code)
       json(res, 200, store.register(request.device, store.accountName(accountId))); return
     }
+    const accountDeviceMatch = /^\/api\/v1\/account\/devices\/([^/]+)$/.exec(path)
+    if (method === 'PATCH' && accountDeviceMatch) {
+      const targetId = accountDeviceMatch[1]!
+      let accountId: string
+      try {
+        accountId = accountAuth(req).accountId
+      } catch {
+        const source = deviceAuth(req)
+        if (source.descriptor.role !== 'client') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+        accountId = source.accountId
+      }
+      if (store.getOwned(targetId, accountId).descriptor.role !== 'host') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+      const { name } = z.object({ name: z.string().trim().min(1)
+        .refine(value => Buffer.byteLength(value) <= MAX_DEVICE_NAME_LENGTH) }).parse(await body(req))
+      store.rename(targetId, name)
+      json(res, 200, { name }); return
+    }
+    if (method === 'DELETE' && accountDeviceMatch) {
+      const session = accountAuth(req)
+      store.getOwned(accountDeviceMatch[1]!, session.accountId)
+      store.revoke(accountDeviceMatch[1]!)
+      json(res, 200, { status: 'revoked' }); return
+    }
     if (method === 'POST' && (path === '/api/v1/devices/register' || path === '/api/v1/devices/register-owned-role')) {
       const source = path.endsWith('register-owned-role') ? deviceAuth(req) : undefined
       const account = source ? store.accountName(source.accountId) : accountAuth(req).account
@@ -683,11 +731,18 @@ export function createRemoteServer(config: Config) {
       const source = deviceAuth(req), target = store.getOwned(match[1]!, source.accountId)
       if (source.descriptor.role === target.descriptor.role) throw new ApiError('MEMBERSHIP_REQUIRED', 403)
       const d = descriptor(target)
-      json(res, 200, match[2] ? { deviceId: d.deviceId, online: d.online, lastSeenAt: d.lastSeenAt } : d); return
+      json(res, 200, match[2]
+        ? {
+            deviceId: d.deviceId,
+            online: d.online,
+            lastSeenAt: d.lastSeenAt,
+            ...(d.attentionDigest !== undefined ? { attentionDigest: d.attentionDigest } : {}),
+          }
+        : d); return
     }
     throw new ApiError('METHOD_NOT_FOUND', 404)
   }
-  return { server, store, gateway, logger, close: async () => { gateway.close(); server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())) } }
+  return { server, store, gateway, logger, close: async () => { attentionWebhook?.close(); gateway.close(); server.closeAllConnections(); await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())) } }
 }
 function json(res: ServerResponse, status: number, value: unknown): void {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(value))

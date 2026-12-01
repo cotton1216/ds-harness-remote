@@ -153,6 +153,8 @@ export function connectionErrorMessage(code: string, t: Translate): string {
   }
   if (code === 'CONNECTION_REPLACED') return t('connectionReplaced')
   if (code === 'SERVER_CREDENTIALS_BUSY') return t('connectionCredentialsBusy')
+  if (code === 'SERVER_CREDENTIALS_LOCK_DIRECTORY') return t('connectionCredentialsLockDirectory')
+  if (code === 'SERVER_CREDENTIALS_LOCK_UNSUPPORTED') return t('connectionCredentialsLockUnsupported')
   if (code === 'DEVICE_REVOKED') return t('connectionDeviceRevoked')
   if (code === 'DEVICE_OWNERSHIP_REQUIRED') return t('connectionOwnershipRequired')
   if (code === 'RATE_LIMITED') return t('connectionRateLimited')
@@ -181,9 +183,68 @@ export function startupErrorMessage(error: { code: string; message: string }, t:
   if (error.code === 'IDENTITY_INVALID') return t('identityCorrupted')
   if (error.code === 'SERVER_CREDENTIALS_INVALID') return t('credentialsCorrupted')
   if (error.code === 'IDENTITY_LOCKED') return t('identityLocked')
-  if (error.code === 'STORAGE_CONFLICT') return t('storageConflict')
+  if (error.code === 'STORAGE_CONFLICT') return storageConflictMessage(error.message, t)
   if (error.code === 'SERVER_CREDENTIALS_BUSY') return t('connectionCredentialsBusy')
+  if (error.code === 'SERVER_CREDENTIALS_LOCK_DIRECTORY') return t('connectionCredentialsLockDirectory')
+  if (error.code === 'SERVER_CREDENTIALS_LOCK_UNSUPPORTED') return t('connectionCredentialsLockUnsupported')
   return error.message || t('remoteStartupFailed')
+}
+
+const MANUAL_STORAGE_CONFLICT_PREFIX = 'Remote storage ownership could not be verified; nothing was moved. Inspect the legacy directory manually. '
+const FOREIGN_STORAGE_CONFLICT_PREFIX = 'Remote storage ownership could not be verified; nothing was moved. Legacy directory contains no Remote identity records and may belong to another plugin. Skip legacy migration in Remote settings, or inspect it manually. '
+const TUNNEL_PLUGIN_STORAGE_CONFLICT_PREFIX = 'Remote storage ownership could not be verified; nothing was moved. Legacy directory contains no Remote identity records and matches another Remote/tunnel plugin layout. Skip legacy migration in Remote settings to start with fresh ds-harness-remote storage. '
+
+const SINGLE_STORAGE_CONFLICT_ENTRY_RE = /^Unexpected entry "([A-Za-z0-9._-]{1,160})" was found\.$/
+const MULTIPLE_STORAGE_CONFLICT_ENTRIES_RE = /^Unexpected entries ("[A-Za-z0-9._-]{1,160}"(?:, "[A-Za-z0-9._-]{1,160}"){1,7})(?: \(and ([1-9]\d{0,5}) more\))? were found\.$/
+
+function parseUnexpectedEntriesClause(
+  suffix: string,
+  t: Translate,
+): { singleName?: string; formattedEntries: string } | undefined {
+  const single = SINGLE_STORAGE_CONFLICT_ENTRY_RE.exec(suffix)
+  if (single !== null) {
+    return { singleName: single[1], formattedEntries: `"${single[1]}"` }
+  }
+  const multiple = MULTIPLE_STORAGE_CONFLICT_ENTRIES_RE.exec(suffix)
+  if (multiple === null) return undefined
+  const entries = multiple[1]!
+  const moreCount = multiple[2]
+  return {
+    formattedEntries: moreCount === undefined
+      ? entries
+      : t('storageConflictMoreEntries', { entries, count: Number(moreCount) }),
+  }
+}
+
+export function isForeignLegacyStorageConflict(error: { code: string; message: string } | undefined): boolean {
+  if (error?.code !== 'STORAGE_CONFLICT') return false
+  for (const prefix of [TUNNEL_PLUGIN_STORAGE_CONFLICT_PREFIX, FOREIGN_STORAGE_CONFLICT_PREFIX]) {
+    if (error.message.startsWith(prefix)) {
+      const suffix = error.message.slice(prefix.length)
+      return SINGLE_STORAGE_CONFLICT_ENTRY_RE.test(suffix) || MULTIPLE_STORAGE_CONFLICT_ENTRIES_RE.test(suffix)
+    }
+  }
+  return false
+}
+
+function storageConflictMessage(message: string, t: Translate): string {
+  if (message.startsWith(MANUAL_STORAGE_CONFLICT_PREFIX)) {
+    const parsed = parseUnexpectedEntriesClause(message.slice(MANUAL_STORAGE_CONFLICT_PREFIX.length), t)
+    if (parsed === undefined) return t('storageConflict')
+    if (parsed.singleName !== undefined) return t('storageConflictEntry', { name: parsed.singleName })
+    return t('storageConflictEntries', { entries: parsed.formattedEntries })
+  }
+  if (message.startsWith(TUNNEL_PLUGIN_STORAGE_CONFLICT_PREFIX)) {
+    const parsed = parseUnexpectedEntriesClause(message.slice(TUNNEL_PLUGIN_STORAGE_CONFLICT_PREFIX.length), t)
+    if (parsed === undefined) return t('storageConflict')
+    return t('storageConflictTunnelPlugin', { entries: parsed.formattedEntries })
+  }
+  if (message.startsWith(FOREIGN_STORAGE_CONFLICT_PREFIX)) {
+    const parsed = parseUnexpectedEntriesClause(message.slice(FOREIGN_STORAGE_CONFLICT_PREFIX.length), t)
+    if (parsed === undefined) return t('storageConflict')
+    return t('storageConflictForeignEntries', { entries: parsed.formattedEntries })
+  }
+  return t('storageConflict')
 }
 
 export function messageOf(reason: unknown, t: Translate): string {
@@ -192,8 +253,13 @@ export function messageOf(reason: unknown, t: Translate): string {
     if (reason.code === 'IDENTITY_INVALID') return t('identityCorrupted')
     if (reason.code === 'SERVER_CREDENTIALS_INVALID') return t('credentialsCorrupted')
     if (reason.code === 'IDENTITY_LOCKED') return t('identityLocked')
-    if (reason.code === 'STORAGE_CONFLICT') return t('storageConflict')
+    if (reason.code === 'STORAGE_CONFLICT') {
+      const message = 'message' in reason && typeof reason.message === 'string' ? reason.message : ''
+      return storageConflictMessage(message, t)
+    }
     if (reason.code === 'SERVER_CREDENTIALS_BUSY') return t('connectionCredentialsBusy')
+    if (reason.code === 'SERVER_CREDENTIALS_LOCK_DIRECTORY') return t('connectionCredentialsLockDirectory')
+    if (reason.code === 'SERVER_CREDENTIALS_LOCK_UNSUPPORTED') return t('connectionCredentialsLockUnsupported')
   }
   return reason instanceof Error ? reason.message : String(reason)
 }

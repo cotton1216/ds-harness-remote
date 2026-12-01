@@ -3,18 +3,13 @@
     "name": "DSH Remote",
     "slug": "dsh-remote",
     "scheme": "dshremote",
-    "version": "0.6.4",
+    "version": "0.6.9",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "ios": {
-      "supportsTablet": true,
-      "bundleIdentifier": "io.github.liguobao.dshremote",
-      "buildNumber": "71"
-    },
     "android": {
       "package": "io.github.liguobao.dshremote",
-      "versionCode": 71,
+      "versionCode": 77,
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "android.permission.REQUEST_INSTALL_PACKAGES",
@@ -40,7 +35,11 @@
           "image": "./assets/splash-brand.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#F8F8F8"
+          "backgroundColor": "#F8F8F8",
+          "dark": {
+            "image": "./assets/splash-brand-dark.png",
+            "backgroundColor": "#0B0D11"
+          }
         }
       ],
       [
@@ -68,7 +67,9 @@
               "zh-TW",
               "es-ES",
               "de-DE",
-              "fr-FR"
+              "fr-FR",
+              "ru-RU",
+              "uk-UA"
             ]
           }
         }

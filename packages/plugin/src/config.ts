@@ -3,20 +3,23 @@ import type { Volatile, VolatileSnapshot } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 
-/**
- * 默认中继地址。自托管部署可在启动进程里用 `DSH_REMOTE_DEFAULT_SERVER`
- * 覆盖，未设置时沿用托管的 dsh.r2049.cn（与历史行为一致）。
- *
- * 注：插件 Web 侧（client/*）在浏览器里运行，读不到该环境变量，仍以
- * 配置项 `serverUrl` 为准；这里只影响未配置 serverUrl 时的兜底值。
- */
+/** Self-hosted deployments can override the default relay without changing explicit serverUrl. */
 export const DEFAULT_REMOTE_SERVER_URL =
   process.env.DSH_REMOTE_DEFAULT_SERVER?.trim() || 'https://dsh.r2049.cn'
+export const DEFAULT_DETACHED_APPROVAL_GRACE_SEC = 300
+export const MAX_DETACHED_APPROVAL_GRACE_SEC = 600
+
+export function clampDetachedApprovalGraceSec(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return DEFAULT_DETACHED_APPROVAL_GRACE_SEC
+  return Math.min(MAX_DETACHED_APPROVAL_GRACE_SEC, Math.max(0, Math.floor(value)))
+}
 
 export interface Config {
   enabled?: boolean
   role?: 'host' | 'client' | 'both'
   serverUrl?: string
+  /** Additional hosts or CIDR ranges that may use HTTP for a self-hosted Server. */
+  httpServerAllowlist?: string[]
   deviceName?: string
   terminal?: { enabled?: boolean }
   remoteTools?: { enabled?: boolean }
@@ -25,6 +28,11 @@ export interface Config {
   hostControl?: { enabled?: boolean }
   loopback?: { ports?: number[] }
   forceRelay?: boolean
+  /**
+   * Seconds to hold pending CodeX/ACP approvals after the initiating client disconnects
+   * before automatically declining them. 0 disables detached approval hold; clamped to 0..600.
+   */
+  detachedApprovalGraceSec?: number
   /**
    * When a known peer device presents a NEW identity key after re-authorizing with the
    * same account membership (e.g. the peer reinstalled the Harness), rotate the pinned
@@ -78,8 +86,10 @@ export interface ResolvedConfig {
   enabled: boolean
   role: 'host' | 'client' | 'both'
   serverUrl?: string
+  httpServerAllowlist: string[]
   deviceName: string
   forceRelay: boolean
+  detachedApprovalGraceSec?: number
   rotatePinnedPeerKey: boolean
   logLevel: 'debug' | 'info' | 'warn' | 'error'
   reconnect: {
@@ -116,6 +126,7 @@ export const entryConfigSchema = s.object({
   enabled: s.boolean(),
   role: s.union(['host', 'client', 'both'] as const),
   serverUrl: s.string(),
+  httpServerAllowlist: s.array(s.string()),
   deviceName: s.string(),
   terminal: s.object({ enabled: s.boolean() }),
   remoteTools: s.object({ enabled: s.boolean() }),
@@ -123,6 +134,7 @@ export const entryConfigSchema = s.object({
   hostControl: s.object({ enabled: s.boolean() }),
   loopback: s.object({ ports: s.array(s.number()) }),
   forceRelay: s.boolean(),
+  detachedApprovalGraceSec: s.number(),
   rotatePinnedPeerKey: s.boolean(),
   logLevel: s.union(['debug', 'info', 'warn', 'error'] as const),
   reconnect: s.union([
@@ -172,6 +184,7 @@ const configSchema = z.object({
   enabled: z.boolean().optional(),
   role: z.enum(['host', 'client', 'both']).optional(),
   serverUrl: z.string().url().optional(),
+  httpServerAllowlist: z.array(z.string().trim().min(1).max(128)).max(64).optional(),
   deviceName: z.string().trim().min(1).max(80).optional(),
   terminal: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   remoteTools: z.object({ enabled: z.boolean().optional() }).strict().optional(),
@@ -179,6 +192,7 @@ const configSchema = z.object({
   hostControl: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   loopback: z.object({ ports: z.array(z.number().int().min(1024).max(65535)).max(16).optional() }).strict().optional(),
   forceRelay: z.boolean().optional(),
+  detachedApprovalGraceSec: z.number().finite().optional(),
   rotatePinnedPeerKey: z.boolean().optional(),
   logLevel: z.enum(['debug', 'info', 'warn', 'error']).optional(),
   reconnect: reconnectSchema.optional(),
@@ -206,7 +220,10 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
   const acpEnabled = parsed.acp?.enabled ?? true
   const reconnect = typeof parsed.reconnect === 'object' ? parsed.reconnect : {}
   const configuredServerUrl = parsed.serverUrl ?? env.DSH_REMOTE_SERVER
-  const serverUrl = configuredServerUrl === undefined ? undefined : normalizeServerUrl(configuredServerUrl)
+  const httpServerAllowlist = normalizeHttpServerAllowlist(
+    parsed.httpServerAllowlist ?? parseHttpServerAllowlistEnv(env.DSH_REMOTE_HTTP_SERVER_ALLOWLIST),
+  )
+  const serverUrl = configuredServerUrl === undefined ? undefined : normalizeServerUrl(configuredServerUrl, httpServerAllowlist)
   const initialDelayMs = reconnect.initialDelayMs ?? 4_000
   const maxDelayMs = reconnect.maxDelayMs ?? 30_000
   if (maxDelayMs < initialDelayMs) {
@@ -216,6 +233,7 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     enabled: parsed.enabled ?? true,
     role: parsed.role ?? 'host',
     ...(serverUrl === undefined ? {} : { serverUrl }),
+    httpServerAllowlist,
     deviceName: parsed.deviceName ?? env.DSH_REMOTE_DEVICE_NAME ?? hostname(),
     hostControl: { enabled: parsed.hostControl?.enabled ?? true },
     terminal: { enabled: parsed.terminal?.enabled ?? (env.DSH_REMOTE_TERMINAL_ENABLED === undefined || env.DSH_REMOTE_TERMINAL_ENABLED === 'true') },
@@ -223,6 +241,7 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     sidebar: { entry: parsed.sidebar?.entry === 'compact' ? 'compact' : 'standard' },
     loopback: { ports: [...new Set(parsed.loopback?.ports ?? [])] },
     forceRelay: parsed.forceRelay ?? false,
+    detachedApprovalGraceSec: clampDetachedApprovalGraceSec(parsed.detachedApprovalGraceSec),
     rotatePinnedPeerKey: parsed.rotatePinnedPeerKey ?? false,
     logLevel: parsed.logLevel ?? 'info',
     reconnect: {
@@ -241,10 +260,10 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     },
     acp: {
       enabled: acpEnabled,
-      backends: [...new Set(['codex', 'cursor', 'antigravity', 'pi', 'claude', 'opencode', 'hermes', ...(parsed.acp?.backends?.filter(item => item.id !== 'kimi').map(item => item.id) ?? [])])].map(id => {
+      backends: [...new Set(['codex', 'cursor', 'antigravity', 'pi', 'claude', 'opencode', 'hermes', 'kimi', ...(parsed.acp?.backends?.map(item => item.id) ?? [])])].map(id => {
         const configured = parsed.acp?.backends?.find(item => item.id === id)
         const legacy = parsed.acp?.backend === id ? parsed.acp : undefined
-        const defaults: Record<string, string> = { codex: 'codex', cursor: 'agent', antigravity: 'agy', pi: 'pi-acp', claude: 'claude-agent-acp', opencode: 'opencode', hermes: 'hermes' }
+        const defaults: Record<string, string> = { codex: 'codex', cursor: 'agent', antigravity: 'agy', pi: 'pi-acp', claude: 'claude-agent-acp', opencode: 'opencode', hermes: 'hermes', kimi: 'kimi' }
         const cursorCommand = id === 'codex' ? parsed.codex?.binary : id === 'cursor'
           ? parsed.cursor?.binary ?? env.DSH_REMOTE_CURSOR_BINARY ?? env.DSH_REMOTE_ACP_BINARY
           : undefined
@@ -252,13 +271,12 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
         return {
           id,
           enabled: configured?.enabled ?? legacy?.enabled
-            // Hermes opts in explicitly: a Host without it installed must not spawn it by default.
+            // Hermes and Kimi opt in explicitly: a Host without them installed must not spawn them by default.
             ?? (id === 'codex' ? codexEnabled : id === 'cursor' ? cursorEnabled : id === 'pi' ? true : id === 'claude' ? true
-              : id === 'opencode' ? true : id === 'hermes' ? false : parsed.acp !== undefined),
+              : id === 'opencode' ? true : id === 'hermes' || id === 'kimi' ? false : parsed.acp !== undefined),
           command: configured?.command ?? legacy?.command ?? cursorCommand ?? defaults[id] ?? id,
           args: id === 'codex' ? ['app-server'] : configured?.args ?? legacy?.args
-            ?? (id === 'pi' || id === 'claude' ? [] : id === 'hermes' ? ['acp']
-              : id === 'antigravity' ? ['--input-format', 'stream-json', '--output-format', 'stream-json'] : ['acp']),
+            ?? (id === 'pi' || id === 'claude' ? [] : ['acp']),
           ...(cwd === undefined ? {} : { cwd }),
         }
       }),
@@ -293,9 +311,10 @@ function isPrivateNetworkHostname(hostname: string): boolean {
   )
 }
 
-export function normalizeServerUrl(value: string): string {
+export function normalizeServerUrl(value: string, httpServerAllowlist: readonly string[] = []): string {
   const url = new URL(value)
-  const privateHttp = url.protocol === 'http:' && isPrivateNetworkHostname(url.hostname)
+  const privateHttp = url.protocol === 'http:'
+    && (isPrivateNetworkHostname(url.hostname) || matchesHttpServerAllowlist(url.hostname, httpServerAllowlist))
   if (url.protocol !== 'https:' && !privateHttp) {
     throw new TypeError('serverUrl must use HTTPS (HTTP is allowed only for localhost or private-network addresses)')
   }
@@ -309,4 +328,102 @@ export function normalizeServerUrl(value: string): string {
     throw new TypeError('serverUrl must be an origin without a path')
   }
   return url.origin
+}
+
+interface ParsedIpAddress {
+  version: 4 | 6
+  value: bigint
+}
+
+function parseHttpServerAllowlistEnv(value: string | undefined): string[] | undefined {
+  if (value === undefined) return undefined
+  return value.split(',').map(item => item.trim()).filter(item => item !== '')
+}
+
+function normalizeHttpServerAllowlist(values: readonly string[] | undefined): string[] {
+  if (values === undefined) return []
+  const normalized = [...new Set(values.map(value => value.trim()).filter(value => value !== ''))]
+  for (const value of normalized) {
+    if (!isValidHttpServerAllowlistEntry(value)) {
+      throw new TypeError(`httpServerAllowlist contains an invalid host or CIDR: ${value}`)
+    }
+  }
+  return normalized
+}
+
+function isValidHttpServerAllowlistEntry(value: string): boolean {
+  const slash = value.indexOf('/')
+  if (slash === -1) return parseIpAddress(value) !== undefined || isAllowlistedHostname(value)
+  if (slash !== value.lastIndexOf('/')) return false
+  const address = parseIpAddress(value.slice(0, slash))
+  const prefix = Number(value.slice(slash + 1))
+  return address !== undefined && Number.isInteger(prefix) && prefix >= 0 && prefix <= (address.version === 4 ? 32 : 128)
+}
+
+function isAllowlistedHostname(value: string): boolean {
+  return value.length <= 253
+    && !value.startsWith('.')
+    && !value.endsWith('.')
+    && /^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/.test(value)
+}
+
+function matchesHttpServerAllowlist(hostname: string, allowlist: readonly string[]): boolean {
+  const host = hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname
+  const address = parseIpAddress(host)
+  const normalizedHost = host.toLowerCase()
+  return allowlist.some(entry => {
+    const slash = entry.indexOf('/')
+    if (slash === -1) {
+      const exact = parseIpAddress(entry)
+      return exact === undefined ? entry.toLowerCase() === normalizedHost : address !== undefined && exact.version === address.version && exact.value === address.value
+    }
+    if (address === undefined) return false
+    const network = parseIpAddress(entry.slice(0, slash))
+    const prefix = Number(entry.slice(slash + 1))
+    if (network === undefined || network.version !== address.version) return false
+    const bits = network.version === 4 ? 32n : 128n
+    const mask = prefix === 0 ? 0n : ((1n << BigInt(prefix)) - 1n) << (bits - BigInt(prefix))
+    return (network.value & mask) === (address.value & mask)
+  })
+}
+
+function parseIpAddress(value: string): ParsedIpAddress | undefined {
+  const normalized = value.startsWith('[') && value.endsWith(']') ? value.slice(1, -1) : value
+  return parseIpv4(normalized) ?? parseIpv6(normalized)
+}
+
+function parseIpv4(value: string): ParsedIpAddress | undefined {
+  const parts = value.split('.')
+  if (parts.length !== 4 || parts.some(part => !/^\d{1,3}$/.test(part))) return undefined
+  const octets = parts.map(Number)
+  if (octets.some(octet => octet > 255)) return undefined
+  return { version: 4, value: octets.reduce((result, octet) => (result << 8n) | BigInt(octet), 0n) }
+}
+
+function parseIpv6(value: string): ParsedIpAddress | undefined {
+  const normalized = value.toLowerCase()
+  if (!normalized.includes(':') || normalized.includes('%')) return undefined
+  const sections = normalized.split('::')
+  if (sections.length > 2) return undefined
+  const expand = (section: string): number[] | undefined => {
+    if (section === '') return []
+    const parts = section.split(':')
+    const result: number[] = []
+    for (const part of parts) {
+      if (part.includes('.')) {
+        const ipv4 = parseIpv4(part)
+        if (ipv4 === undefined) return undefined
+        result.push(Number((ipv4.value >> 16n) & 0xffffn), Number(ipv4.value & 0xffffn))
+      } else if (/^[0-9a-f]{1,4}$/.test(part)) {
+        result.push(Number.parseInt(part, 16))
+      } else return undefined
+    }
+    return result
+  }
+  const left = expand(sections[0]!)
+  const right = expand(sections.length === 2 ? sections[1]! : '')
+  if (left === undefined || right === undefined) return undefined
+  const hextets = sections.length === 2 ? [...left, ...Array(8 - left.length - right.length).fill(0), ...right] : left
+  if (hextets.length !== 8) return undefined
+  return { version: 6, value: hextets.reduce((result, hextet) => (result << 16n) | BigInt(hextet), 0n) }
 }

@@ -1,89 +1,37 @@
+# v0.6.8
+
+Android versionCode **76** · iOS buildNumber floor **76** · HarmonyOS versionCode **1000227**
+
 ## 中文
 
-**v0.6.4 · Android build 71**
-
-### Android 与 DS Bot
-
-- 对齐 DS Bot 0.3.0，支持多会话分段、本地 Agent 标识、队列过滤和关闭状态留存。
-- 新增 DS Bot 详情页、浏览器页、13 项全局设置、设置子页与日程联动。
-- 新增 Bot 会话、群聊、成员管理和引用对话，未安装 DS Bot 时显示电脑端安装指引。
-- 支持离线会话秒开、主机离线时读取缓存历史、会话抽屉直接创建工作区和远程主机切换。
-- 改进 Codex 会话标题、空会话重连提示、聊天活动展示、侧栏导航和工作区层级。
-- 新增设备发现诊断日志、连接日志导出、错误横幅和设置诊断页。
-- 支持按偏好选择 LAN、P2P、TURN 和 Relay 传输，并补齐传输说明与图标。
-
-### 配对与登录
-
-- 新增 DSH-Go Host 单次配对流程，并将配对入口整合到登录页签。
-- 新增紧凑配对二维码、倒计时和取消操作，优化扫码指引与按钮布局。
-- 支持编辑服务地址，改进账号标签、密码提示和非 DeepSeek 账号说明。
-- 完成 Host-only 登录流程，移除不必要的 provider 重试。
-
-### 稳定性与恢复
-
-- 超大会话目录先按 workspace 和 subagent 过滤并限制行数，避免 Remote 列表整体失败。
-- 修复损坏身份、旧凭据目录迁移、重置恢复和并发创建身份时的边界问题。
-- 修复控制连接重连、已销毁链路延迟包限流和 WebSocket hello 超时处理。
-- 自部署 Server 在刷新成功响应丢失时恢复后继凭据，不撤销仍有效的账号授权。
-- 修复会话图片跨版本加载、空会话图标和文件预览授权边界。
-
-### 工具与兼容性
-
-- 新增 Windows Codex Desktop CLI 发现。
-- 继续兼容 Harness 0.2.2-rc.1 与 0.2.1-rc.5，补齐 Remote 会话、附件和事件帧兼容处理。
-- 修复 Harness 0.2.2 owner Peer 缺失导致的事件流重连循环。
-- 升级 werift 至 0.26.0，改进 WebRTC、TURN 和 Relay 回退行为。
-
-### Server 与发布工程
-
-- 自部署 Server 支持可选 LAN/P2P/TURN 信令协调、短期 coturn 凭据、反向代理 IP 限流和握手诊断。
-- 支持行内修改设备名称、登录后跳转、前端路由刷新和 HTML 入口缓存重新校验。
-- Host bundle 内联运行时依赖，改善本地 link、手工复制和生成式安装。
-- 统一发布 bundle 路径，新增中英文 Issue 表单与仓库许可证。
-
-感谢 @dreamfarer-space、@bluesmilery、@ltmroberthk915、@jinnian0703、@joeatgp，以及所有参与评审、测试、反馈问题和改进文档的贡献者。
+- **会话接力与代码审查** · 在手机上可把当前会话交给另一个智能体继续处理。Codex 支持从完整会话或指定轮次创建分支。审查工作区 Git diff 时，可选中具体改动让智能体返工。文件卡片支持打开 officeKit 文档预览，PDF 可全屏连续阅读。
+- **待处理收件箱** · 集中查看待审批、待回答和已完成未读的会话。Codex 和 ACP 可在短暂断线时保留审批请求。
+- **实时任务** · Android 任务通知可显示当前阶段、运行时长和并行任务数，连接通知可显示当前主机和工作区。iOS 锁屏实时活动与灵动岛可显示任务阶段、计时和待处理数量，点按即可打开收件箱。
+- **移动端会话** · 从会话顶栏可将会话加入工作区，也可搜索当前对话并跳转到匹配内容。抽屉和会话切换更流畅，超长用户消息支持分页阅读。切换会话时会取消旧的 ACP 历史读取，其他设备占用实时流时仍可打开历史。改善 OpenCode 长会话加载和 Antigravity 交互，并修复语音转写超时过短的问题。
+- **Host 与连接** · 通过 npm 安装的 Host 可在缺少可选 Connection 包时加载。适配 DSH 0.2.3 预发布版，修复控制路由不可用时的文件上传回退。连接异常后避免重复执行写操作。重置 Host 身份也会清除旧配对策略，并提示重启 DSH。Android 加速接收消息的解密，iOS 接入原生 CryptoKit 加解密。
+- **设备与客户端** · 自部署 Server 支持从账号设备列表撤销设备。移动端可从会员入口查看套餐，DSH Web 页脚可关闭。
+- **鸿蒙** · 改进会话顶栏和文档预览。在支持 Git 审查的 Host 上，可查看工作区文件状态和差异。切换服务器时若无法清除旧凭据，客户端会保留原服务器地址。升级会移除旧版保存的明文账号令牌，能确认归属的当前登录会保留，其余情况需重新登录。
 
 ## English
 
-**v0.6.4 · Android build 71**
+- **Agent handoff and code review** · Pass a conversation’s context to another agent from your phone. In Codex, fork the entire conversation or branch from a specific turn. Review workspace Git diffs and select specific changes for the agent to rework. Open officeKit document previews from file cards and scroll through PDFs in full screen.
+- **Attention inbox** · Find pending approvals, unanswered questions, and completed sessions with unread updates in one place. Codex and ACP can keep approval requests pending across brief disconnects.
+- **Live tasks** · Android task notifications show the current phase, elapsed time, and number of concurrent tasks. Connection notifications can show the current Host and workspace. On iOS, Live Activities show task phases, timers, and pending counts on the Lock Screen and Dynamic Island. Tap to open the inbox.
+- **Mobile conversations** · Use the chat header to add a conversation to a workspace or search the conversation and jump to a match. Switching sessions and opening the drawer are smoother. Read long user messages in pages. Switching sessions cancels the previous ACP history request, and history remains accessible when another device owns the live stream. This release also improves long OpenCode sessions and Antigravity interactions and gives speech transcription more time to finish.
+- **Host and connections** · The npm-installed Host now loads when the optional Connection package is absent. The Host supports DSH 0.2.3 prereleases and falls back to local file uploads when the control route is unavailable. Connection failures no longer cause the gateway to replay writes. Resetting the Host identity also clears its old pairing policy and prompts you to restart DSH. Android accelerates incoming message decryption, and iOS uses native CryptoKit encryption and decryption.
+- **Devices and clients** · Revoke a device from the self-hosted Server’s account device list, open membership plans from mobile, and dismiss the DSH Web footer.
+- **HarmonyOS** · Improved chat header controls and document previews. View changed files and diffs on Hosts that support Git review. If the app cannot clear the previous credentials, it keeps the existing server address. Upgrading removes account tokens saved in plaintext by older releases. Your current account stays signed in when the app can verify which server and account own the credentials. Otherwise, sign in again.
 
-### Android and DS Bot
+## 升级说明 / Upgrade notes
 
-- Align with DS Bot 0.3.0 with segmented multi-session views, local Agent badges, queue filtering and retained closed states.
-- Add DS Bot profile and browser pages, 13 global settings, settings subpages and schedule integration.
-- Add Bot conversations, group chats, member management and referenced conversations, with desktop installation guidance when DS Bot is unavailable.
-- Add offline session instant-open, cached history while a Host is offline, direct workspace creation from the session drawer and remote Host switching.
-- Refine Codex titles, empty-session reconnect prompts, chat activity, sidebar navigation and workspace hierarchy.
-- Add device discovery diagnostics, connection-log export, error banners and a diagnostics settings page.
-- Support LAN, P2P, TURN and Relay transport preferences with clearer copy and icons.
+建议将客户端和 Remote Host 一同升级到 0.6.8。Host 升级或降级前，请停止所有 Harness 进程并备份 profile 和凭据。[集成指南](https://github.com/liguobao/ds-harness-remote/blob/v0.6.8/docs/plugin-integration.md)
 
-### Pairing and sign-in
+Upgrade the client and Remote Host together. Before upgrading or downgrading the Host, stop all Harness processes and back up its profiles and credentials.
 
-- Add the single-attempt DSH-Go Host pairing flow and integrate pairing into sign-in tabs.
-- Add compact pairing QR, countdown and cancel actions, with improved scan guidance and controls.
-- Allow editing the service address and improve account labels, password hints and non-DeepSeek account guidance.
-- Complete the Host-only sign-in flow and remove unnecessary provider retries.
+iOS 通过 Xcode Cloud 签名与分发。若要覆盖安装鸿蒙客户端，请用原安装包的签名证书签署 Release 中的鸿蒙 HAP。
 
-### Stability and recovery
+iOS uses Xcode Cloud for signing and distribution. To update an existing HarmonyOS installation, sign the release HAP with the same signing identity used for the installed app. [HarmonyOS guide / 鸿蒙客户端说明](https://github.com/liguobao/ds-harness-remote/blob/v0.6.8/docs/harmony-client.md)
 
-- Filter oversized session catalogues by workspace and subagent before applying row limits, preventing complete Remote list failures.
-- Fix corrupt identity handling, legacy credential migration, reset recovery and concurrent identity creation.
-- Fix control reconnects, rate limiting of delayed packets on destroyed links and WebSocket hello timeout handling.
-- Recover successor credentials when a self-hosted Server loses a successful refresh response without revoking still-valid account authorization.
-- Fix cross-version session image loading, empty-session icons and file-preview authorization boundaries.
+## 贡献者 / Contributors
 
-### Tools and compatibility
-
-- Discover the Windows Codex Desktop CLI.
-- Maintain Harness 0.2.2-rc.1 and 0.2.1-rc.5 compatibility, including Remote session, attachment and event-frame handling.
-- Fix the Harness 0.2.2 reconnect loop caused by a missing owner Peer on forwarded event streams.
-- Upgrade werift to 0.26.0 and improve WebRTC, TURN and Relay fallback behavior.
-
-### Server and release engineering
-
-- Add optional LAN/P2P/TURN signaling, short-lived coturn credentials, reverse-proxy client-IP rate limits and handshake diagnostics to the self-hosted Server.
-- Add inline device renaming, post-login redirects, frontend route refresh support and HTML entry cache revalidation.
-- Inline Host bundle runtime dependencies for local links, manual copies and generated installations.
-- Normalize release bundle paths and add bilingual issue forms and the repository license.
-
-Thanks to @dreamfarer-space, @bluesmilery, @ltmroberthk915, @jinnian0703, @joeatgp, and everyone who contributed through reviews, testing, issue reports and documentation improvements.
+感谢 / Thanks to [@dreamfarer-space](https://github.com/dreamfarer-space), [@gcnyin](https://github.com/gcnyin), [@vccddd](https://github.com/vccddd), [@abworks-dev](https://github.com/abworks-dev), [@abd1rahmane](https://github.com/abd1rahmane), [@gongfpp](https://github.com/gongfpp), [@xy2404907917-ship-it](https://github.com/xy2404907917-ship-it), [@chenjianli1994](https://github.com/chenjianli1994), [@liguobao](https://github.com/liguobao)。

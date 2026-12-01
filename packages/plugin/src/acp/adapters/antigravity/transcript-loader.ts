@@ -1,14 +1,46 @@
 import { AGY_IMAGE_ROOT, stripAgyImageReferences, agyImageReferences, readAgyImage } from './image-store.js'
+import { Buffer } from 'node:buffer'
 import { promises as fs } from 'node:fs'
 import { MAX_AGENT_ACP_TRANSFER_BYTES } from '@dsh-remote/protocol'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
 import { createRequire } from 'node:module'
+import { RpcError } from '../../../safe-error.js'
 import type { StepLogRecord } from './types.js'
 
 // Load prefix-only Node builtins natively, including under older Vite runners.
 const nodeRequire = createRequire(import.meta.url)
+
+const FIRST_LINE_CHUNK_BYTES = 4096
+const MAX_FIRST_LINE_BYTES = 256 * 1024
+const REVERSE_CHUNK_BYTES = 64 * 1024
+const MAX_TRANSCRIPT_LINE_BYTES = 64 * 1024 * 1024
+const TRANSCRIPT_SEQ_SCALE = 4
+const DEFAULT_TRANSCRIPT_PAGE_MESSAGES = 60
+const MAX_TRANSCRIPT_PAGE_MESSAGES = 200
+
+async function readFirstLine(handle: fs.FileHandle): Promise<string | undefined> {
+  const chunks: Buffer[] = []
+  let totalBytes = 0
+  while (totalBytes <= MAX_FIRST_LINE_BYTES) {
+    const chunk = Buffer.allocUnsafe(FIRST_LINE_CHUNK_BYTES)
+    const { bytesRead } = await handle.read(chunk, 0, chunk.length, totalBytes)
+    if (bytesRead === 0) break
+    const slice = chunk.subarray(0, bytesRead)
+    const newlineIndex = slice.indexOf(0x0a)
+    if (newlineIndex !== -1) {
+      const lineBytes = totalBytes + newlineIndex
+      if (lineBytes > MAX_FIRST_LINE_BYTES) return undefined
+      chunks.push(slice.subarray(0, newlineIndex))
+      return Buffer.concat(chunks, lineBytes).toString('utf-8')
+    }
+    totalBytes += bytesRead
+    if (totalBytes > MAX_FIRST_LINE_BYTES) return undefined
+    chunks.push(slice)
+  }
+  return totalBytes > 0 ? Buffer.concat(chunks, totalBytes).toString('utf-8') : undefined
+}
 
 export interface HydratedSessionEvent {
   type: 'event'
@@ -21,6 +53,33 @@ export interface HydratedSessionEvent {
   }
 }
 
+export interface LoadTranscriptPageOptions {
+  beforeSeq?: number
+  maxMessages?: number
+  baseDir?: string
+  maxPageBytes?: number
+  signal?: AbortSignal
+  readImage?: (conversationId: string, path: string) => Promise<Record<string, unknown> | undefined>
+}
+
+export interface TranscriptHistoryPage {
+  events: HydratedSessionEvent[]
+  hasMore: boolean
+  oldestSeq?: number
+}
+
+export interface LoadTranscriptEventsOptions {
+  maxBytes?: number
+  signal?: AbortSignal
+  readImage?: (conversationId: string, path: string) => Promise<Record<string, unknown> | undefined>
+}
+
+interface ParsedTranscriptLine {
+  offset: number
+  record: StepLogRecord
+  visibleCount: number
+}
+
 export function cleanUserPrompt(raw?: string): string {
   if (!raw) return ''
   raw = stripAgyImageReferences(raw)
@@ -31,64 +90,178 @@ export function cleanUserPrompt(raw?: string): string {
   return raw.trim()
 }
 
-export async function loadTranscriptEvents(
+async function readExact(handle: fs.FileHandle, buffer: Buffer, position: number, length: number): Promise<number> {
+  let totalRead = 0
+  while (totalRead < length) {
+    const { bytesRead } = await handle.read(buffer, totalRead, length - totalRead, position + totalRead)
+    if (bytesRead === 0) break
+    totalRead += bytesRead
+  }
+  return totalRead
+}
+
+async function alignReverseScanEnd(
+  handle: fs.FileHandle,
+  fileSize: number,
+  beforeSeq: number,
+  maxLineBytes: number,
+  signal?: AbortSignal,
+): Promise<number> {
+  const cursorByte = Math.min(Math.floor(beforeSeq / TRANSCRIPT_SEQ_SCALE), fileSize)
+  if (cursorByte >= fileSize) return fileSize
+  let atLineStart = cursorByte === 0
+  if (!atLineStart) {
+    const prevByte = Buffer.allocUnsafe(1)
+    const read = await readExact(handle, prevByte, cursorByte - 1, 1)
+    atLineStart = read === 1 && prevByte[0] === 0x0a
+  }
+  if (atLineStart && beforeSeq % TRANSCRIPT_SEQ_SCALE === 0) {
+    return cursorByte
+  }
+  let pos = cursorByte
+  let scannedBytes = 0
+  while (pos < fileSize) {
+    signal?.throwIfAborted()
+    const chunkLen = Math.min(REVERSE_CHUNK_BYTES, fileSize - pos)
+    const chunk = Buffer.allocUnsafe(chunkLen)
+    const read = await readExact(handle, chunk, pos, chunkLen)
+    if (read === 0) break
+    const slice = chunk.subarray(0, read)
+    const newlineIndex = slice.indexOf(0x0a)
+    if (newlineIndex !== -1) {
+      if (scannedBytes + newlineIndex > maxLineBytes) {
+        throw new RpcError('ACP_HISTORY_TOO_LARGE', 'Antigravity history exceeds the transfer limit.')
+      }
+      return pos + newlineIndex + 1
+    }
+    scannedBytes += read
+    if (scannedBytes > maxLineBytes) {
+      throw new RpcError('ACP_HISTORY_TOO_LARGE', 'Antigravity history exceeds the transfer limit.')
+    }
+    pos += read
+  }
+  return fileSize
+}
+
+async function* readLinesReverse(
+  handle: fs.FileHandle,
+  endOffset: number,
+  maxLineBytes: number,
+  signal?: AbortSignal,
+): AsyncGenerator<{ offset: number; text: string }> {
+  let pos = endOffset
+  let tailChunks: Buffer[] = []
+  let tailBytes = 0
+  while (pos > 0) {
+    signal?.throwIfAborted()
+    const readStart = Math.max(0, pos - REVERSE_CHUNK_BYTES)
+    const chunkLen = pos - readStart
+    const chunk = Buffer.allocUnsafe(chunkLen)
+    const read = await readExact(handle, chunk, readStart, chunkLen)
+    if (read === 0) break
+    const slice = chunk.subarray(0, read)
+    let lineEnd = slice.length
+    while (lineEnd > 0) {
+      const nl = slice.lastIndexOf(0x0a, lineEnd - 1)
+      if (nl === -1) {
+        const segment = slice.subarray(0, lineEnd)
+        tailBytes += segment.length
+        if (tailBytes > maxLineBytes) {
+          throw new RpcError('ACP_HISTORY_TOO_LARGE', 'Antigravity history exceeds the transfer limit.')
+        }
+        if (segment.length > 0) tailChunks.push(Buffer.from(segment))
+        break
+      }
+      const segment = slice.subarray(nl + 1, lineEnd)
+      const lineBytes = segment.length + tailBytes
+      if (lineBytes > maxLineBytes) {
+        throw new RpcError('ACP_HISTORY_TOO_LARGE', 'Antigravity history exceeds the transfer limit.')
+      }
+      if (lineBytes > 0) {
+        const text = tailChunks.length === 0
+          ? segment.toString('utf-8')
+          : Buffer.concat([segment, ...tailChunks.reverse()], lineBytes).toString('utf-8')
+        yield { offset: readStart + nl + 1, text }
+        tailChunks = []
+        tailBytes = 0
+      }
+      lineEnd = nl
+    }
+    pos = readStart
+  }
+  if (tailBytes > 0) {
+    const text = Buffer.concat(tailChunks.reverse(), tailBytes).toString('utf-8')
+    yield { offset: 0, text }
+  }
+}
+
+function parseTranscriptLine(offset: number, text: string): ParsedTranscriptLine | undefined {
+  const trimmed = text.trim()
+  if (!trimmed) return undefined
+  let record: StepLogRecord
+  try {
+    record = JSON.parse(trimmed) as StepLogRecord
+  } catch {
+    return undefined
+  }
+  if (record.type === 'USER_INPUT') {
+    return { offset, record, visibleCount: 1 }
+  }
+  if (record.type === 'PLANNER_RESPONSE') {
+    const toolCount = Array.isArray(record.tool_calls) ? record.tool_calls.length : 0
+    const hasContent = typeof record.content === 'string' && record.content.trim() !== ''
+    const visibleCount = toolCount + (hasContent ? 1 : 0)
+    if (visibleCount === 0) return undefined
+    return { offset, record, visibleCount }
+  }
+  return undefined
+}
+
+async function hydrateTranscriptRecords(
   conversationId: string,
   sessionId: string,
-  baseDir: string = join(homedir(), '.gemini/antigravity-cli/brain'),
+  records: readonly ParsedTranscriptLine[],
+  options: {
+    beforeSeq?: number
+    readImage: (conversationId: string, path: string) => Promise<Record<string, unknown> | undefined>
+    signal?: AbortSignal
+  },
 ): Promise<HydratedSessionEvent[]> {
-  let content = ''
-  try {
-    const filePath = await transcriptPath(baseDir, conversationId)
-    if (filePath === undefined || (await fs.stat(filePath)).size > MAX_AGENT_ACP_TRANSFER_BYTES) return []
-    content = await fs.readFile(filePath, 'utf-8')
-  } catch {
-    return []
-  }
-
-  const lines = content.split('\n')
   const events: HydratedSessionEvent[] = []
-  let currentSeq = 0
   let currentTurn = 0
   let turnOpen = false
 
-  const push = (type: string, data: unknown, time: number, surface = false) => {
-    events.push({
-      type: 'event',
-      event: {
-        type,
-        seq: currentSeq++,
-        time,
-        data,
-        ...(surface ? { surfaceOp: 'append' } : {}),
-      },
-    })
-  }
-
-  for (const line of lines) {
-    const trimmed = line.trim()
-    if (!trimmed) continue
-    let record: StepLogRecord
-    try {
-      record = JSON.parse(trimmed) as StepLogRecord
-    } catch {
-      continue
+  for (let index = 0; index < records.length; index += 1) {
+    options.signal?.throwIfAborted()
+    const entry = records[index]!
+    const next = records[index + 1]
+    const { record } = entry
+    const baseSeq = entry.offset * TRANSCRIPT_SEQ_SCALE
+    let subIndex = 0
+    const time = record.created_at ? new Date(record.created_at).getTime() : Date.now()
+    const push = (type: string, data: unknown, eventTime: number, surface = false) => {
+      const seq = baseSeq + subIndex++
+      if (options.beforeSeq !== undefined && seq >= options.beforeSeq) return
+      events.push({
+        type: 'event',
+        event: {
+          type,
+          seq,
+          time: eventTime,
+          data,
+          ...(surface ? { surfaceOp: 'append' } : {}),
+        },
+      })
     }
 
-    const time = record.created_at ? new Date(record.created_at).getTime() : Date.now()
-
     if (record.type === 'USER_INPUT') {
-      if (turnOpen) {
-        push('step/end', { turn: currentTurn, step: 1 }, time)
-        push('turn/end', { turn: currentTurn, reason: { kind: 'completed' } }, time)
-        turnOpen = false
-      }
-      currentTurn += 1
+      currentTurn = entry.offset + 1
       turnOpen = true
       push('turn/start', { turn: currentTurn }, time)
       push('step/start', { turn: currentTurn, step: 1 }, time)
 
       const text = cleanUserPrompt(record.content)
-      const images = (await Promise.all(agyImageReferences(record.content ?? '').map(path => readAgyImage(conversationId, path))))
+      const images = (await Promise.all(agyImageReferences(record.content ?? '').map(path => options.readImage(conversationId, path))))
         .filter((image): image is Record<string, unknown> => image !== undefined)
       push('user/message', {
         id: `user:${record.step_index}`,
@@ -98,16 +271,20 @@ export async function loadTranscriptEvents(
       }, time, true)
     } else if (record.type === 'PLANNER_RESPONSE') {
       if (!turnOpen) {
-        currentTurn += 1
+        currentTurn = entry.offset + 1
         turnOpen = true
         push('turn/start', { turn: currentTurn }, time)
         push('step/start', { turn: currentTurn, step: 1 }, time)
       }
 
       if (Array.isArray(record.tool_calls)) {
+        const seenNames = new Map<string, number>()
         for (const call of record.tool_calls) {
           const toolName = (typeof call.name === 'string' && call.name.length > 0) ? call.name : 'tool'
-          const callId = `${record.step_index}:${toolName}`
+          const count = seenNames.get(toolName) ?? 0
+          seenNames.set(toolName, count + 1)
+          const callId = count === 0 ? `${record.step_index}:${toolName}` : `${record.step_index}:${toolName}:${count}`
+          const isError = call.status === 'ERROR'
           push('tool/call', {
             turn: currentTurn,
             step: 1,
@@ -116,8 +293,35 @@ export async function loadTranscriptEvents(
             arguments: typeof call.args === 'object' && call.args !== null ? JSON.stringify(call.args) : '{}',
             toolCallId: callId,
             toolName,
-            status: call.status === 'ERROR' ? 'failed' : 'finished',
+            status: isError ? 'failed' : 'finished',
           }, time, false)
+          if (call.status !== 'CALLING' && call.status !== 'EXECUTING') {
+            let resultText = ''
+            if (typeof call.result === 'string') {
+              resultText = call.result
+            } else if (call.result !== undefined && call.result !== null) {
+              try {
+                resultText = JSON.stringify(call.result)
+              } catch {
+                resultText = ''
+              }
+            }
+            push('tool/result', {
+              turn: currentTurn,
+              step: 1,
+              message: {
+                id: `${sessionId}:${record.step_index}:tool-result:${callId}`,
+                role: 'user',
+                source: { kind: 'tool', callId },
+                content: [{
+                  type: 'tool-result',
+                  toolCallId: callId,
+                  content: resultText.length > 0 ? [{ type: 'text', text: resultText }] : [],
+                  ...(isError ? { isError: true } : {}),
+                }],
+              },
+            }, time, true)
+          }
         }
       }
 
@@ -131,27 +335,167 @@ export async function loadTranscriptEvents(
         push('assistant/message', {
           turn: currentTurn,
           step: 1,
-        message: {
-          id: `${sessionId}:${record.step_index}`,
-          role: 'assistant',
-          content: contentBlocks,
-        },
-        // Harness trajectory timing expects every assistant message to carry
-        // an iterable stream, including messages restored from transcript.
-        stream: [],
-      }, time, true)
+          message: {
+            id: `${sessionId}:${record.step_index}`,
+            role: 'assistant',
+            content: contentBlocks,
+          },
+          // Harness trajectory timing expects every assistant message to carry
+          // an iterable stream, including messages restored from transcript.
+          stream: [],
+        }, time, true)
       }
+    }
+
+    if (turnOpen && (next === undefined || next.record.type === 'USER_INPUT')) {
+      push('step/end', { turn: currentTurn, step: 1 }, time)
+      push('turn/end', { turn: currentTurn, reason: { kind: 'completed' } }, time)
+      turnOpen = false
     }
   }
 
-  if (turnOpen) {
-    // Hydration must not extend a settled turn until the time of the read.
-    const settledAt = events.at(-1)?.event.time ?? Date.now()
-    push('step/end', { turn: currentTurn, step: 1 }, settledAt)
-    push('turn/end', { turn: currentTurn, reason: { kind: 'completed' } }, settledAt)
-  }
-
   return events
+}
+
+export async function loadTranscriptPage(
+  conversationId: string,
+  sessionId: string,
+  options: LoadTranscriptPageOptions = {},
+): Promise<TranscriptHistoryPage> {
+  options.signal?.throwIfAborted()
+  if (options.beforeSeq !== undefined && options.beforeSeq <= 0) {
+    return { events: [], hasMore: false }
+  }
+  const baseDir = options.baseDir ?? join(homedir(), '.gemini/antigravity-cli/brain')
+  const rawMaxMessages = options.maxMessages
+  const limit = typeof rawMaxMessages === 'number' && Number.isFinite(rawMaxMessages)
+    ? Math.max(1, Math.min(MAX_TRANSCRIPT_PAGE_MESSAGES, Math.floor(rawMaxMessages)))
+    : DEFAULT_TRANSCRIPT_PAGE_MESSAGES
+  const maxPageBytes = options.maxPageBytes ?? MAX_AGENT_ACP_TRANSFER_BYTES
+  const readImage = options.readImage ?? readAgyImage
+
+  let handle: fs.FileHandle | undefined
+  try {
+    const filePath = await transcriptPath(baseDir, conversationId)
+    if (filePath === undefined) return { events: [], hasMore: false }
+    handle = await fs.open(filePath, 'r')
+    const info = await handle.stat()
+    const scanEnd = options.beforeSeq === undefined
+      ? info.size
+      : await alignReverseScanEnd(handle, info.size, options.beforeSeq, MAX_TRANSCRIPT_LINE_BYTES, options.signal)
+
+    const collectedRev: ParsedTranscriptLine[] = []
+    let visibleCount = 0
+    let hasMore = false
+    for await (const rawLine of readLinesReverse(handle, scanEnd, MAX_TRANSCRIPT_LINE_BYTES, options.signal)) {
+      if (options.beforeSeq !== undefined && rawLine.offset * TRANSCRIPT_SEQ_SCALE >= options.beforeSeq) {
+        continue
+      }
+      const parsed = parseTranscriptLine(rawLine.offset, rawLine.text)
+      if (!parsed) continue
+      if (visibleCount >= limit) {
+        hasMore = true
+        break
+      }
+      collectedRev.push(parsed)
+      visibleCount += parsed.visibleCount
+    }
+
+    if (collectedRev.length === 0) {
+      return { events: [], hasMore: false }
+    }
+
+    const events = await hydrateTranscriptRecords(conversationId, sessionId, collectedRev.reverse(), {
+      ...(options.beforeSeq === undefined ? {} : { beforeSeq: options.beforeSeq }),
+      readImage,
+      signal: options.signal,
+    })
+    if (Buffer.byteLength(JSON.stringify(events), 'utf8') > maxPageBytes) {
+      throw new RpcError('ACP_HISTORY_TOO_LARGE', 'Antigravity history exceeds the transfer limit.')
+    }
+    const oldestSeq = events[0]?.event.seq
+    return {
+      events,
+      hasMore,
+      ...(oldestSeq !== undefined ? { oldestSeq } : {}),
+    }
+  } catch (error) {
+    if (error instanceof RpcError) throw error
+    if (options.signal?.aborted) throw error
+    return { events: [], hasMore: false }
+  } finally {
+    await handle?.close().catch(() => undefined)
+  }
+}
+
+export async function loadTranscriptEvents(
+  conversationId: string,
+  sessionId: string,
+  baseDir: string = join(homedir(), '.gemini/antigravity-cli/brain'),
+  options: LoadTranscriptEventsOptions = {},
+): Promise<HydratedSessionEvent[]> {
+  options.signal?.throwIfAborted()
+  const maxBytes = options.maxBytes ?? MAX_AGENT_ACP_TRANSFER_BYTES
+  const readImage = options.readImage ?? readAgyImage
+  let handle: fs.FileHandle | undefined
+  try {
+    const filePath = await transcriptPath(baseDir, conversationId)
+    if (filePath === undefined) return []
+    handle = await fs.open(filePath, 'r')
+    const info = await handle.stat()
+    const retainedTurnsRev: HydratedSessionEvent[][] = []
+    let currentTurnRev: ParsedTranscriptLine[] = []
+    let totalBytes = 2 // JSON array brackets `[]`
+
+    const tryAcceptTurn = async (turnRev: ParsedTranscriptLine[]): Promise<boolean> => {
+      if (turnRev.length === 0) return true
+      const turnEvents = await hydrateTranscriptRecords(conversationId, sessionId, turnRev.reverse(), {
+        readImage,
+        signal: options.signal,
+      })
+      if (turnEvents.length === 0) return true
+      let turnBytes = 0
+      for (const item of turnEvents) {
+        turnBytes += Buffer.byteLength(JSON.stringify(item), 'utf8') + 1
+      }
+      if (retainedTurnsRev.length === 0 && 2 + turnBytes > maxBytes) {
+        throw new RpcError('ACP_HISTORY_TOO_LARGE', 'Antigravity history exceeds the transfer limit.')
+      }
+      if (totalBytes + turnBytes > maxBytes) {
+        return false
+      }
+      retainedTurnsRev.push(turnEvents)
+      totalBytes += turnBytes
+      return true
+    }
+
+    for await (const rawLine of readLinesReverse(handle, info.size, MAX_TRANSCRIPT_LINE_BYTES, options.signal)) {
+      const parsed = parseTranscriptLine(rawLine.offset, rawLine.text)
+      if (!parsed) continue
+      currentTurnRev.push(parsed)
+      if (parsed.record.type === 'USER_INPUT') {
+        const accepted = await tryAcceptTurn(currentTurnRev)
+        currentTurnRev = []
+        if (!accepted) break
+      }
+    }
+
+    if (currentTurnRev.length > 0) {
+      await tryAcceptTurn(currentTurnRev)
+    }
+
+    const events: HydratedSessionEvent[] = []
+    for (let i = retainedTurnsRev.length - 1; i >= 0; i -= 1) {
+      events.push(...retainedTurnsRev[i]!)
+    }
+    return events
+  } catch (error) {
+    if (error instanceof RpcError) throw error
+    if (options.signal?.aborted) throw error
+    return []
+  } finally {
+    await handle?.close().catch(() => undefined)
+  }
 }
 
 export interface DiscoveredSession {
@@ -185,7 +529,7 @@ async function querySqliteJson<T = unknown>(dbPath: string, sql: string, params:
       const val = typeof p === 'number' ? String(p) : `'${String(p).replace(/'/g, "''")}'`
       formattedSql = formattedSql.replace('?', val)
     }
-    const { stdout } = await execFileAsync('sqlite3', [dbPath, '-json', formattedSql])
+    const { stdout } = await execFileAsync('sqlite3', [dbPath, '-json', formattedSql], { windowsHide: true })
     return JSON.parse(stdout || '[]') as T[]
   } catch {
     return []
@@ -250,9 +594,7 @@ async function readTranscriptSummary(baseDir: string, conversationId: string): P
     const stat = await fs.stat(path)
     const handle = await fs.open(path, 'r')
     try {
-      const buffer = Buffer.alloc(4096)
-      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
-      const firstLine = buffer.subarray(0, bytesRead).toString('utf-8').split('\n')[0]
+      const firstLine = await readFirstLine(handle)
       if (!firstLine) return undefined
       const record = JSON.parse(firstLine) as StepLogRecord
       if (record.type !== 'USER_INPUT') return undefined
@@ -327,9 +669,7 @@ export async function discoverAntigravitySessions(
       const s = await fs.stat(path)
       const handle = await fs.open(path, 'r')
       try {
-        const buf = Buffer.alloc(4096)
-        const { bytesRead } = await handle.read(buf, 0, 4096, 0)
-        const firstLine = buf.subarray(0, bytesRead).toString('utf-8').split('\n')[0]
+        const firstLine = await readFirstLine(handle)
         if (firstLine) {
           const parsed = JSON.parse(firstLine) as StepLogRecord
           const rawPrompt = cleanUserPrompt(parsed.content)
