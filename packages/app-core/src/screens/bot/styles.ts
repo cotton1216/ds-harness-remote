@@ -92,10 +92,9 @@ export const createBotStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingBottom: 8,
   },
   headerSide: {
-    width: 44,
-    height: 44,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 6,
   },
   headerSideChip: {
     width: 42,
@@ -117,7 +116,8 @@ export const createBotStyles = (colors: ThemeColors) => StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     height: 42,
-    maxWidth: '72%',
+    flexShrink: 1,
+    marginHorizontal: 8,
     paddingLeft: 8,
     paddingRight: 16,
     borderRadius: radius.pill,
