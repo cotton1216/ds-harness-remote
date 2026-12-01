@@ -75643,56 +75643,51 @@ var HostServerApi = class {
   }
   /**
    * 向调用方已信任的 Server 交换 IAM 账号会话，再注册 Host。
-   * IAM 与会话令牌只留在请求内存；不覆盖任何已有设备凭据、不轮换身份。
+   * IAM 与会话令牌只留在请求内存。
+   *
+   * 服务端吊销设备是**永久**的：`DELETE /account/devices/{id}` 之后同一 deviceId 再注册一律 403
+   * `DEVICE_REVOKED`。IAM 登录是用户的显式重新授权动作，所以这里和账号密码、OAuth 登录保持同一口径：
+   * 同 Server、同设备身份的旧凭据允许被这次授权覆盖（旧凭据已被吊销时这就是唯一出路）；
+   * 命中吊销且调用方提供 `recoverIdentity` 时轮换本机身份后重试一次。其它身份或其它 Server 的凭据
+   * 仍然要求显式迁移，不能在这里被悄悄覆盖。
    */
-  async authorizeWithIamToken(identity3, accessToken, signal) {
+  async authorizeWithIamToken(identity3, accessToken, signal, recoverIdentity) {
     if (this.role !== "host") {
       throw new ServerApiError("METHOD_NOT_ALLOWED", "IAM Host registration requires a Host device.", false);
     }
     this.bindIdentity(identity3);
     const epoch = this.credentialsEpoch;
-    try {
-      return await this.withRefreshLock(async () => {
-        this.lifetime.signal.throwIfAborted();
-        signal?.throwIfAborted();
-        this.assertCredentialsEpoch(epoch);
-        const generation = await this.store.authorizationGeneration();
-        if (await this.store.hasCredentials()) {
-          throw new ServerApiError("AUTHORIZATION_EXISTS", "Existing device credentials require explicit account migration.", false);
-        }
-        const login2 = validateWebLogin(await this.publicRequest("/api/v1/auth/iam", {
-          method: "POST",
-          body: JSON.stringify({ token: accessToken }),
-          signal
-        }));
-        if (login2.expiresAt <= Date.now()) {
-          throw new ServerApiError("INVALID_MESSAGE", "The Server returned an expired account session.", false);
-        }
-        const tokens = validateTokens(await this.publicRequest("/api/v1/devices/register", {
-          method: "POST",
-          body: JSON.stringify({ v: 1, device: this.deviceDescriptor(identity3) }),
-          signal
-        }, login2.token));
-        this.lifetime.signal.throwIfAborted();
-        signal?.throwIfAborted();
-        await this.store.requireGeneration(generation);
-        await this.store.requireIdentity(identity3.deviceId);
-        this.assertCredentialsEpoch(epoch);
-        await this.saveEnrollmentWhileLocked(epoch, {
-          serverUrl: this.baseUrl,
-          deviceId: identity3.deviceId,
-          authorizationMethod: "account",
-          account: login2.account,
-          ...tokens
-        });
-        return { method: "account", account: login2.account, expiresAt: login2.expiresAt, isAdmin: login2.isAdmin };
-      });
-    } catch (error62) {
-      if (error62 instanceof ServerCredentialsBusyError) {
-        throw new ServerApiError(error62.code, error62.message, false);
+    const generation = await this.store.authorizationGeneration();
+    this.lifetime.signal.throwIfAborted();
+    signal?.throwIfAborted();
+    this.assertCredentialsEpoch(epoch);
+    if (await this.store.hasCredentials()) {
+      const existing = await this.store.load(this.baseUrl, identity3.deviceId);
+      if (existing === void 0) {
+        throw new ServerApiError("AUTHORIZATION_EXISTS", "Existing device credentials require explicit account migration.", false);
       }
-      throw error62;
     }
+    const login2 = validateWebLogin(await this.publicRequest("/api/v1/auth/iam", {
+      method: "POST",
+      body: JSON.stringify({ token: accessToken }),
+      signal
+    }));
+    if (login2.expiresAt <= Date.now()) {
+      throw new ServerApiError("INVALID_MESSAGE", "The Server returned an expired account session.", false);
+    }
+    const authorization = {
+      accountToken: login2.token,
+      account: login2.account,
+      authorizationMethod: "account"
+    };
+    try {
+      await this.register(identity3, authorization, epoch, generation);
+    } catch (error62) {
+      if (!(error62 instanceof ServerApiError) || error62.code !== "DEVICE_REVOKED" || recoverIdentity === void 0) throw error62;
+      const replacement = await this.recoverRevokedIdentity(recoverIdentity, epoch, generation);
+      await this.register(replacement.identity, authorization, replacement.epoch, replacement.generation);
+    }
+    return { method: "account", account: login2.account, expiresAt: login2.expiresAt, isAdmin: login2.isAdmin };
   }
   async authorizeOwnedRole(identity3, authorizingAccessToken, account, source) {
     this.bindIdentity(identity3);
@@ -120695,7 +120690,12 @@ var HostPluginRuntime = class {
     if (this.serverApi === void 0) {
       throw new ServerApiError("SERVER_NOT_CONFIGURED", "Configure serverUrl before enabling Host access.", false);
     }
-    const result = await this.serverApi.authorizeWithIamToken(this.currentIdentity(), accessToken, signal);
+    const result = await this.serverApi.authorizeWithIamToken(
+      this.currentIdentity(),
+      accessToken,
+      signal,
+      (reset) => this.recoverHostIdentity(reset)
+    );
     if (!this.closed) this.serverConnection?.resume();
     this.logger.info("Host authorized through IAM session exchange");
     return result;
