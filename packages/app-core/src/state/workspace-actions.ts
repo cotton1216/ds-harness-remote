@@ -187,7 +187,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
               : undefined
           return {
             hostWorkspaceGit: connection.hasWorkspaceGit?.() ?? false,
-            codexAvailable: connection.hasCodex(),
+            codexAvailable: connection.hasCodex(), codexConfigured: connection.hasCodexConfigured(),
             cursorAvailable: connection.hasCursor(),
             antigravityAvailable: connection.hasAntigravity(),
             piAvailable: connection.hasPi(),

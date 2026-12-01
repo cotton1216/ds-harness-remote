@@ -33,6 +33,7 @@ import {
   threadIdFromParams,
   type AllowedCodexAppMethod,
 } from './method-policy.js'
+import { CodexConfigWatcher, resolveCodexHome } from './config-watcher.js'
 import { CodexPeerBridge, type PublishCodexFrame } from './peer-bridge.js'
 import { codexPermissionPresetFromResponse } from './permissions.js'
 import { CodexThreadLifecycle } from './thread-lifecycle.js'
@@ -164,6 +165,9 @@ export class CodexRemoteDomain {
   private readonly pendingRequestThreads = new Map<string | number, { id: string | number; threadId: string }>()
   private approvalExpiryTimer?: ReturnType<typeof setTimeout>
   private restartTimer?: ReturnType<typeof setTimeout>
+  private configWatcher?: CodexConfigWatcher
+  private pendingConfigRestart = false
+  private configRestartPromise?: Promise<void>
   private restartAttempt = 0
   private lastOnDemandRecoveryAt = 0
   private available = false
@@ -227,6 +231,7 @@ export class CodexRemoteDomain {
     try {
       this.state = 'starting'
       await this.launchAppServer(generation)
+      this.startConfigWatcher()
     } catch (error) {
       if (this.closed || generation !== this.lifecycleGeneration) return
       this.available = false
@@ -707,6 +712,7 @@ export class CodexRemoteDomain {
   async reconfigure(config: ResolvedCodexConfig): Promise<void> {
     if (this.closed) throw new RpcError('CODEX_CLOSED', 'The Codex Remote domain is closed.')
     if (JSON.stringify(this.config) === JSON.stringify(config)) return
+    this.stopConfigWatcher()
     this.reconfigureDepth += 1
     try {
       this.config = config
@@ -757,6 +763,8 @@ export class CodexRemoteDomain {
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
+    this.stopConfigWatcher()
+    this.pendingConfigRestart = false
     this.lifecycleGeneration += 1
     this.available = false
     this.threadLifecycle.reset()
@@ -792,6 +800,78 @@ export class CodexRemoteDomain {
     this.unsubscribeUnavailable = undefined
     await this.appServer?.close()
     this.appServer = undefined
+  }
+
+  /**
+   * Codex reads config.toml (model, provider, model_catalog_json) once per
+   * process. cc-switch and editors rewrite it outside this process, so a
+   * running App Server keeps serving the old model to Remote clients until it
+   * is restarted. Poll instead of fs.watch: those rewrites are atomic renames.
+   */
+  private startConfigWatcher(): void {
+    if (process.env.DSH_REMOTE_CODEX_CONFIG_WATCH === '0') return
+    this.stopConfigWatcher()
+    if (this.closed || !this.config.enabled) return
+    const watcher = new CodexConfigWatcher(() => this.handleCodexConfigChanged(), {
+      home: resolveCodexHome(),
+    })
+    this.configWatcher = watcher
+    watcher.start()
+  }
+
+  private stopConfigWatcher(): void {
+    this.configWatcher?.stop()
+    this.configWatcher = undefined
+  }
+
+  private handleCodexConfigChanged(): void {
+    if (this.closed || !this.config.enabled) return
+    this.logger.info('Codex configuration changed on disk')
+    this.pendingConfigRestart = true
+    this.applyPendingConfigRestart()
+  }
+
+  private applyPendingConfigRestart(): void {
+    if (!this.pendingConfigRestart || this.closed || !this.config.enabled) return
+    if (this.configRestartPromise !== undefined || this.startPromise !== undefined) return
+    if (this.reconfigureDepth > 0) return
+    // Never kill an in-flight turn: apply the new model once the Host is idle.
+    if (this.turnOwners.size > 0 || this.approvals.size > 0) return
+    this.pendingConfigRestart = false
+    this.configRestartPromise = this.restartForConfigChange()
+      .catch(error => {
+        this.logger.warn('Codex App Server config restart failed', { code: errorCode(error) })
+      })
+      .finally(() => {
+        this.configRestartPromise = undefined
+        if (this.pendingConfigRestart) this.applyPendingConfigRestart()
+      })
+  }
+
+  private async restartForConfigChange(): Promise<void> {
+    if (this.closed) return
+    this.lifecycleGeneration += 1
+    const generation = this.lifecycleGeneration
+    this.available = false
+    this.state = 'restarting'
+    this.unavailableCode = undefined
+    this.threadLifecycle.reset()
+    this.peerThreads.clear()
+    this.threadGoals.clear()
+    await Promise.all([...this.peers.values()].map(peer => peer.failStreams('failed')))
+    if (this.closed || generation !== this.lifecycleGeneration) return
+    this.permissionPresets.clear()
+    this.recentFrames.clear()
+    this.knownThreadPromises.clear()
+    this.clearAllTurnWatchdogs()
+    this.turnOwners.clear()
+    this.attention?.onBackendCleared('codex')
+    await this.disposeAppServer(this.appServer)
+    if (this.closed || generation !== this.lifecycleGeneration) return
+    this.inboundChains.clear()
+    this.pendingRequestThreads.clear()
+    this.logger.info('Codex App Server restarting for configuration change')
+    await this.startOnce()
   }
 
   private async launchAppServer(generation = this.lifecycleGeneration): Promise<void> {
@@ -974,6 +1054,7 @@ export class CodexRemoteDomain {
           ...(errorMessage === undefined ? {} : { summary: errorMessage }),
         })
       }
+      this.applyPendingConfigRestart()
     }
     if (message.method === 'thread/status/changed' && threadId !== undefined
       && isTerminalThreadStatus(message.params)) {
@@ -994,6 +1075,7 @@ export class CodexRemoteDomain {
           this.attention?.onSessionCompleted({ ...this.attentionSessionInfo(threadId), failed: true })
         }
       }
+      this.applyPendingConfigRestart()
     }
     if (message.method === 'turn/started' && threadId !== undefined) {
       this.threadLifecycle.active(threadId, true)

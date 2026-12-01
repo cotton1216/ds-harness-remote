@@ -469,6 +469,7 @@ const HarnessPickerModal = memo(function HarnessPickerModal({
   backend,
   backends,
   customAcpBackends,
+  codexConfigured,
   colors,
   styles,
   onClose,
@@ -479,6 +480,8 @@ const HarnessPickerModal = memo(function HarnessPickerModal({
   backend: AgentBackend
   backends: AgentBackend[]
   customAcpBackends: readonly string[]
+  /** Codex is configured on the Host but its App Server is not available. */
+  codexConfigured: boolean
   colors: ThemeColors
   styles: DrawerStyles
   onClose: () => void
@@ -515,6 +518,11 @@ const HarnessPickerModal = memo(function HarnessPickerModal({
           )
         })}
       </GroupCard>
+      {codexConfigured && !backends.includes('codex') ? (
+        <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 18, paddingHorizontal: 16, paddingTop: 10 }}>
+          {strings.runtime.codexUnavailable}
+        </Text>
+      ) : null}
     </ScrollView>
     </SheetModal>
   )
@@ -585,6 +593,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const sessions = useStoreGateSelector(useAppStore, state => state.sessions, gate)
   const recentIds = useStoreGateSelector(useAppStore, state => state.currentWorkSessionIds, gate)
   const codexAvailable = useStoreGateSelector(useAppStore, state => state.codexAvailable, gate)
+  const codexConfigured = useStoreGateSelector(useAppStore, state => state.codexConfigured, gate)
   const cursorAvailable = useStoreGateSelector(useAppStore, state => state.cursorAvailable, gate)
   const antigravityAvailable = useStoreGateSelector(useAppStore, state => state.antigravityAvailable, gate)
   const piAvailable = useStoreGateSelector(useAppStore, state => state.piAvailable, gate)
@@ -2372,6 +2381,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           backend={backend}
           backends={backends}
           customAcpBackends={customAcpBackends}
+          codexConfigured={codexConfigured}
           colors={colors}
           styles={styles}
           onClose={() => setHarnessPickerOpen(false)}

@@ -99,6 +99,7 @@ export class AndroidRemoteConnection {
   private cursor?: AgentAcpClient
   private acpBackends = new Set<string>()
   private codexAvailable = false
+  private codexConfigured = false
   private sessionTools?: HarnessSessionTools
   private closeMux?: (notifyRemote?: boolean) => Promise<void>
   private unsubscribeClose?: () => void
@@ -243,6 +244,7 @@ export class AndroidRemoteConnection {
         this.pushWakeSupported = false
         this.attentionClient = undefined
         this.codexAvailable = false
+        this.codexConfigured = false
         this.cursor = undefined
         this.acpBackends.clear()
         this.sessionTools = undefined
@@ -379,6 +381,7 @@ export class AndroidRemoteConnection {
     this.dshWeb = features.capabilities.includes(DSH_WEB_CAPABILITY)
     this.codexAvailable = features.capabilities.includes('codex.appserver.transfer.v1')
       && remoteWorkspaceTypeAvailable(features.capabilities, features.workspaceTypes, 'codex', 'codex.appserver.v1')
+    this.codexConfigured = (features.workspaceTypes ?? []).some(type => type.id === 'codex')
     if (this.codexAvailable) this.codex ??= new CodexRemoteClient(core, true)
     this.acpBackends.clear()
     const candidateBackends = new Set<string>(['cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi'])
@@ -584,6 +587,10 @@ export class AndroidRemoteConnection {
     return this.codex !== undefined && this.codexAvailable
   }
 
+  hasCodexConfigured(): boolean {
+    return this.codexConfigured
+  }
+
   /** Optional Agent ACP client (Cursor UI backend); available when the Host advertises agent.acp.cursor.v1. */
   requireCursor(): AgentAcpClient { return this.requireAcpBackend('cursor') }
   hasCursor(): boolean { return this.hasAcpBackend('cursor') }
@@ -739,6 +746,7 @@ export class AndroidRemoteConnection {
     this.botClient = undefined
     this.codex = undefined
     this.codexAvailable = false
+    this.codexConfigured = false
     this.workspaceGitSupported = false
     this.attentionInboxSupported = false
     this.pushWakeSupported = false

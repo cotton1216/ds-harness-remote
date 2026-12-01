@@ -809,12 +809,14 @@ export class HostPluginRuntime {
 
   private hostWorkspaceTypes(): RemoteWorkspaceTypeDescription[] {
     const types: RemoteWorkspaceTypeDescription[] = []
-    if (this.codex.isAvailable()) {
+    // Publish the codex entry even while its App Server is restarting or
+    // unavailable, so clients can explain the gap instead of hiding Codex.
+    if (this.codex.isAvailable() || this.config.codex.enabled) {
       types.push({
         id: 'codex',
         name: 'CodeX',
         capability: 'codex.appserver.v1',
-        available: true,
+        available: this.codex.isAvailable(),
       })
     }
     const readyBackends = this.acp.availableBackends()
