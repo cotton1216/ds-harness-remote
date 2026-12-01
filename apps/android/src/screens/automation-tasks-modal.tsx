@@ -259,20 +259,22 @@ export function AutomationTasksModal({
   }, [tasks, search, statusFilter])
 
   /** Sessions without a human title carry the raw id as their title. */
-  const sessionLabel = (sessionId: string, title?: string | null): string => {
+  const sessionLabel = (sessionId: string | null | undefined, title?: string | null): string => {
     if (botTeamState) {
       const bot = botTeamState.bots.find(
-        b => b.sessionId === sessionId || (b.parts ?? []).includes(sessionId) || b.id === sessionId,
+        b => b.sessionId === sessionId || b.id === sessionId ||
+          (sessionId !== null && sessionId !== undefined && (b.parts ?? []).includes(sessionId)),
       )
       if (bot) return `DS-Bot · ${bot.name}`
       const room = botTeamState.rooms.find(
-        r => r.sessionId === sessionId || (r.ownParts ?? []).includes(sessionId) || r.id === sessionId,
+        r => r.sessionId === sessionId || r.id === sessionId ||
+          (sessionId !== null && sessionId !== undefined && (r.ownParts ?? []).includes(sessionId)),
       )
       if (room) return `DS-Bot · ${room.name}`
     }
-    return title !== undefined && title !== null && title.trim() !== '' && title !== sessionId
-      ? title
-      : sessionId.slice(-8)
+    if (title !== undefined && title !== null && title.trim() !== '' && title !== sessionId) return title
+    // 未绑定会话的任务（或 Host 未返回 sessionId）没有可截断的 id，不能用 id 兜底。
+    return sessionId !== null && sessionId !== undefined && sessionId.length > 0 ? sessionId.slice(-8) : '—'
   }
 
   const [formModel, setFormModel] = useState('')
