@@ -2,7 +2,7 @@
 
 本记录说明 DSH Remote Android 客户端如何参考 Mika 的如意账号登录，改为走 **IAM OIDC + PKCE**，
 以及签名、打包、真机安装与验证过程。协议层细节仍以 `docs/iam-oidc-integration.md` 为准，
-本文只记录 Android 侧实际落地的差异。
+本文只记录 Android 侧实际落地的差异；iOS 侧对照见 `docs/ios-iam-sso-integration.md`。
 
 ## 1. 结论先行
 

@@ -13,6 +13,7 @@
 | [Remote Tools](remote-tools.md) | 本地 Harness 会话的远程工具注入开关 |
 | [企业 IAM OIDC 对接说明](iam-oidc-integration.md) | 授权码 + PKCE、手机端深链回跳、部署与验证边界 |
 | [Android IAM 单点登录接入记录](android-iam-sso-integration.md) | OIDC 回调 `ruyiapp://auth/ruyiapk/callback`、新包名并行安装、Mika 签名打包与真机验证 |
+| [iOS IAM 单点登录接入记录](ios-iam-sso-integration.md) | 独立 scheme `ruyiappios://auth/ruyiapk/callback`、`.iamsso` bundle id 并行安装、keychain entitlement 与模拟器验证边界 |
 | [隐私政策](PRIVACY.md) | Browser Launcher 的数据处理范围 |
 
 ## 后端与界面
