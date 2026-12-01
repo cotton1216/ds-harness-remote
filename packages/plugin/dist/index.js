@@ -75657,37 +75657,55 @@ var HostServerApi = class {
     }
     this.bindIdentity(identity3);
     const epoch = this.credentialsEpoch;
-    const generation = await this.store.authorizationGeneration();
-    this.lifetime.signal.throwIfAborted();
-    signal?.throwIfAborted();
-    this.assertCredentialsEpoch(epoch);
-    if (await this.store.hasCredentials()) {
-      const existing = await this.store.load(this.baseUrl, identity3.deviceId);
-      if (existing === void 0) {
-        throw new ServerApiError("AUTHORIZATION_EXISTS", "Existing device credentials require explicit account migration.", false);
-      }
-    }
-    const login2 = validateWebLogin(await this.publicRequest("/api/v1/auth/iam", {
-      method: "POST",
-      body: JSON.stringify({ token: accessToken }),
-      signal
-    }));
-    if (login2.expiresAt <= Date.now()) {
-      throw new ServerApiError("INVALID_MESSAGE", "The Server returned an expired account session.", false);
-    }
-    const authorization = {
-      accountToken: login2.token,
-      account: login2.account,
-      authorizationMethod: "account"
+    let session2;
+    const attempt = async (candidate, attemptEpoch) => {
+      return await this.withRefreshLock(async () => {
+        this.lifetime.signal.throwIfAborted();
+        signal?.throwIfAborted();
+        this.assertCredentialsEpoch(attemptEpoch);
+        if (await this.store.hasCredentials()) {
+          const existing = await this.store.load(this.baseUrl, candidate.deviceId);
+          if (existing === void 0) {
+            throw new ServerApiError("AUTHORIZATION_EXISTS", "Existing device credentials require explicit account migration.", false);
+          }
+        }
+        const generation = await this.store.authorizationGeneration();
+        session2 ??= validateWebLogin(await this.publicRequest("/api/v1/auth/iam", {
+          method: "POST",
+          body: JSON.stringify({ token: accessToken }),
+          signal
+        }));
+        if (session2.expiresAt <= Date.now()) {
+          throw new ServerApiError("INVALID_MESSAGE", "The Server returned an expired account session.", false);
+        }
+        const tokens = validateTokens(await this.publicRequest("/api/v1/devices/register", {
+          method: "POST",
+          body: JSON.stringify({ v: 1, device: this.deviceDescriptor(candidate) }),
+          signal
+        }, session2.token));
+        this.lifetime.signal.throwIfAborted();
+        signal?.throwIfAborted();
+        await this.store.requireGeneration(generation);
+        await this.store.requireIdentity(candidate.deviceId);
+        this.assertCredentialsEpoch(attemptEpoch);
+        await this.saveEnrollmentWhileLocked(attemptEpoch, {
+          serverUrl: this.baseUrl,
+          deviceId: candidate.deviceId,
+          authorizationMethod: "account",
+          account: session2.account,
+          ...tokens
+        });
+        return { method: "account", account: session2.account, expiresAt: session2.expiresAt, isAdmin: session2.isAdmin };
+      });
     };
     try {
-      await this.register(identity3, authorization, epoch, generation);
+      return await attempt(identity3, epoch);
     } catch (error62) {
       if (!(error62 instanceof ServerApiError) || error62.code !== "DEVICE_REVOKED" || recoverIdentity === void 0) throw error62;
+      const generation = await this.store.authorizationGeneration();
       const replacement = await this.recoverRevokedIdentity(recoverIdentity, epoch, generation);
-      await this.register(replacement.identity, authorization, replacement.epoch, replacement.generation);
+      return await attempt(replacement.identity, replacement.epoch);
     }
-    return { method: "account", account: login2.account, expiresAt: login2.expiresAt, isAdmin: login2.isAdmin };
   }
   async authorizeOwnedRole(identity3, authorizingAccessToken, account, source) {
     this.bindIdentity(identity3);
