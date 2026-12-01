@@ -14,6 +14,7 @@ import {
   MoreVertical,
   Pencil,
   Plus,
+  Server,
   Square,
   Trash2,
   Users,
@@ -70,6 +71,7 @@ export function BotModeScreen({
   onOpenDrawer,
   onDeviceInfo,
   onMore,
+  onOpenHostSwitcher,
   splitView = false,
   drawerOpen = false,
   screenActive = true,
@@ -81,6 +83,8 @@ export function BotModeScreen({
   onOpenDrawer?: () => void
   onDeviceInfo: () => void
   onMore: () => void
+  /** Opens the Host switcher, so the Bot tab can reconnect another computer. */
+  onOpenHostSwitcher?: () => void
   splitView?: boolean
   drawerOpen?: boolean
   screenActive?: boolean
@@ -397,6 +401,17 @@ export function BotModeScreen({
       </Pressable>
 
       <View style={styles.headerSide}>
+        {onOpenHostSwitcher !== undefined && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={s.remoteHosts.switchTitle}
+            onPress={onOpenHostSwitcher}
+            hitSlop={8}
+            style={({ pressed }) => [styles.headerSideChip, pressed && { opacity: 0.72 }]}
+          >
+            <Server size={20} color={colors.ink} strokeWidth={2} />
+          </Pressable>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={s.sessions.moreActions}
@@ -419,12 +434,22 @@ export function BotModeScreen({
       onBack={navBack}
       onTitlePress={onDeviceInfo}
       action={
-        <IconButton
-          dense
-          label={s.settings.more}
-          icon={MoreVertical}
-          onPress={onMore}
-        />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+          {onOpenHostSwitcher !== undefined && (
+            <IconButton
+              dense
+              label={s.remoteHosts.switchTitle}
+              icon={Server}
+              onPress={onOpenHostSwitcher}
+            />
+          )}
+          <IconButton
+            dense
+            label={s.settings.more}
+            icon={MoreVertical}
+            onPress={onMore}
+          />
+        </View>
       }
     />
   )

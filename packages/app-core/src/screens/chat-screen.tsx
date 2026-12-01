@@ -641,6 +641,7 @@ export function ChatScreen({
                       onOpenDrawer={openSessionsDrawer}
                       onDeviceInfo={handleBotDeviceInfo}
                       onMore={handleBotMore}
+                      onOpenHostSwitcher={hasOpenHostSwitcher ? stableOnOpenHostSwitcher : undefined}
                       splitView={splitNav}
                       drawerOpen={sessionsOpen || splitNav}
                       screenActive={active && (!sessionsOpen || splitNav)}
