@@ -49,6 +49,7 @@ import {
   X,
 } from 'lucide-react-native'
 import { appProductName, botProductName } from '../lib/brand'
+import { BrandMark } from '../ui/brand-mark'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAppStore } from '../state/store'
 import { selectCustomAcpBackends, selectKnownMember } from '../state/store-state'
@@ -56,7 +57,6 @@ import { dispatchSessionCatalogCommand } from '../state/session-catalog-commands
 import { isKnownBotSessionId, useBotTeamStore } from '../state/bot-store'
 import type { AgentBackend, RemoteSession, WorkspaceView } from '../types'
 import { strings } from '../locales/i18n'
-import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from '../ui/fish-logo'
 import { ErrorBanner, GroupCard, GroupRow, IconButton, SectionTitle } from '../ui/components'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { androidRipple, continuousRadius, elevationStyle, tabularNumsStyle } from '../ui/platform-style'
@@ -1904,14 +1904,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
             hitSlop={{ top: 6, left: 6, right: 6 }}
             style={({ pressed }) => [styles.brandLeft, pressed && styles.pressedFade]}
           >
-            <Svg
-              width={22}
-              height={(22 * FISH_LOGO_VIEWBOX.height) / FISH_LOGO_VIEWBOX.width}
-              viewBox={`0 0 ${FISH_LOGO_VIEWBOX.width} ${FISH_LOGO_VIEWBOX.height}`}
-              accessible={false}
-            >
-              <Path d={FISH_LOGO_PATH} fill={colors.ink} />
-            </Svg>
+            <BrandMark size={26} />
             <Text style={styles.brandTitle} numberOfLines={1}>{appProductName}</Text>
           </Pressable>
           {!membershipLinkHidden && <>

@@ -359,6 +359,7 @@ vi.mock('react-native', () => {
   })
   return {
     ActivityIndicator: 'ActivityIndicator',
+    Image: 'Image',
     Animated: {
       Value: MockAnimatedValue,
       View: 'Animated.View',

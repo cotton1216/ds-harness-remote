@@ -28,7 +28,6 @@ import { transportPreferenceOptions } from '../types'
 import type { DefaultPermissionPreset, DeviceIdentity, LoginMethod } from '../types'
 import { QrCode } from '../ui/qr-code'
 import Svg, { Path, Polygon } from 'react-native-svg'
-import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from '../ui/fish-logo'
 import { GithubIcon, GoogleIcon, ZhihuIcon } from '../ui/brand-icons'
 import { darkColors, floatingShadow, lightColors, radius, spacing, type } from '../ui/theme'
 import { monoFontFamily, tabularNumsStyle } from '../ui/platform-style'
@@ -40,6 +39,7 @@ import { useReduceMotion } from '../ui/use-reduce-motion'
 import { SheetModal } from '../ui/sheet'
 import { strings as zhCN, type LanguagePreference } from '../locales/i18n'
 import { appProductName } from '../lib/brand'
+import { BrandMark } from '../ui/brand-mark'
 import type { ActivityDockMode, ThemePreference } from '../ui/theme'
 import type { BusySendMode, QuickPromptActionMode } from '../services/storage'
 
@@ -569,21 +569,14 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
     </View>
   )
 
-  const whaleWidth = largeScreen ? 168 : 128
+  const markSize = largeScreen ? 132 : 104
 
   return (
     <View style={styles.flex}>
       <BlurHeaderFrame header={<TopBar title="" onBack={onBack} action={<IconButton label={zhCN.settings.more} icon={MoreVertical} onPress={onMore} />} />}>
         <Screen fill refreshing={providersPhase === 'loading'} onRefresh={() => setProviderReload(value => value + 1)}>
           <View style={styles.hero}>
-            <Svg
-              width={whaleWidth}
-              height={(whaleWidth * FISH_LOGO_VIEWBOX.height) / FISH_LOGO_VIEWBOX.width}
-              viewBox={`0 0 ${FISH_LOGO_VIEWBOX.width} ${FISH_LOGO_VIEWBOX.height}`}
-              accessible={false}
-            >
-              <Path d={FISH_LOGO_PATH} fill={colors.ink} />
-            </Svg>
+            <BrandMark size={markSize} />
             <View style={styles.wordmarkRow} accessible accessibilityRole="header" accessibilityLabel={appProductName}>
               <Text style={styles.wordmark}>{appProductName}</Text>
             </View>
