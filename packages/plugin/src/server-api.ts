@@ -474,39 +474,59 @@ export class HostServerApi {
     }
     this.bindIdentity(identity)
     const epoch = this.credentialsEpoch
-    const generation = await this.store.authorizationGeneration()
-    this.lifetime.signal.throwIfAborted()
-    signal?.throwIfAborted()
-    this.assertCredentialsEpoch(epoch)
-    if (await this.store.hasCredentials()) {
-      // 同身份旧凭据 = 重新授权，允许覆盖；load() 只在本 Server + 本 deviceId 下返回记录。
-      const existing = await this.store.load(this.baseUrl, identity.deviceId)
-      if (existing === undefined) {
-        throw new ServerApiError('AUTHORIZATION_EXISTS', 'Existing device credentials require explicit account migration.', false)
-      }
-    }
-    const login = validateWebLogin(await this.publicRequest<unknown>('/api/v1/auth/iam', {
-      method: 'POST',
-      body: JSON.stringify({ token: accessToken }),
-      signal,
-    }))
-    if (login.expiresAt <= Date.now()) {
-      throw new ServerApiError('INVALID_MESSAGE', 'The Server returned an expired account session.', false)
-    }
-    const authorization = {
-      accountToken: login.token,
-      account: login.account,
-      authorizationMethod: 'account' as const,
+    // 登录会话只在内存里复用：第一次尝试成功后才可能因吊销走到第二次身份。
+    let session: ReturnType<typeof validateWebLogin> | undefined
+    const attempt = async (candidate: HostIdentity, attemptEpoch: number): Promise<DeviceAuthorization> => {
+      return await this.withRefreshLock(async () => {
+        this.lifetime.signal.throwIfAborted()
+        signal?.throwIfAborted()
+        this.assertCredentialsEpoch(attemptEpoch)
+        if (await this.store.hasCredentials()) {
+          // 同身份旧凭据 = 重新授权，允许覆盖；load() 只在本 Server + 本 deviceId 下返回记录。
+          const existing = await this.store.load(this.baseUrl, candidate.deviceId)
+          if (existing === undefined) {
+            throw new ServerApiError('AUTHORIZATION_EXISTS', 'Existing device credentials require explicit account migration.', false)
+          }
+        }
+        const generation = await this.store.authorizationGeneration()
+        session ??= validateWebLogin(await this.publicRequest<unknown>('/api/v1/auth/iam', {
+          method: 'POST',
+          body: JSON.stringify({ token: accessToken }),
+          signal,
+        }))
+        if (session.expiresAt <= Date.now()) {
+          throw new ServerApiError('INVALID_MESSAGE', 'The Server returned an expired account session.', false)
+        }
+        const tokens = validateTokens(await this.publicRequest<unknown>('/api/v1/devices/register', {
+          method: 'POST',
+          body: JSON.stringify({ v: 1, device: this.deviceDescriptor(candidate) }),
+          signal,
+        }, session.token))
+        this.lifetime.signal.throwIfAborted()
+        signal?.throwIfAborted()
+        await this.store.requireGeneration(generation)
+        await this.store.requireIdentity(candidate.deviceId)
+        this.assertCredentialsEpoch(attemptEpoch)
+        await this.saveEnrollmentWhileLocked(attemptEpoch, {
+          serverUrl: this.baseUrl,
+          deviceId: candidate.deviceId,
+          authorizationMethod: 'account',
+          account: session.account,
+          ...tokens,
+        })
+        return { method: 'account' as const, account: session.account, expiresAt: session.expiresAt, isAdmin: session.isAdmin }
+      })
     }
     try {
-      await this.register(identity, authorization, epoch, generation)
+      return await attempt(identity, epoch)
     } catch (error) {
       // 吊销是永久的，IAM 登录是用户的显式重新授权动作：轮换本机身份后重试一次。
+      // 轮换必须在锁外：IdentityStore.reset 自己要在这份凭据队列锁上排队。
       if (!(error instanceof ServerApiError) || error.code !== 'DEVICE_REVOKED' || recoverIdentity === undefined) throw error
+      const generation = await this.store.authorizationGeneration()
       const replacement = await this.recoverRevokedIdentity(recoverIdentity, epoch, generation)
-      await this.register(replacement.identity, authorization, replacement.epoch, replacement.generation)
+      return await attempt(replacement.identity, replacement.epoch)
     }
-    return { method: 'account', account: login.account, expiresAt: login.expiresAt, isAdmin: login.isAdmin }
   }
 
   async authorizeOwnedRole(
