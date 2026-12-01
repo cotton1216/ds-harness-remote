@@ -26,24 +26,16 @@ export function createPluginRouteDispatcher(
         body: JSON.stringify(body ?? {}),
         signal,
       }), peer), signal)
+      // A plugin may publish its route on the local web server instead of the
+      // shared carrier. Retry once over the authenticated HTTP port only when
+      // the carrier has no such route, so a real 404 from the plugin stays 404.
+      if (response.status === 404) {
+        response = await fetchOverPort(connection, readPort(), route, body, signal, () => cookie, next => { cookie = next })
+          ?? response
+      }
     } else {
-      const port = readPort()
-      if (connection?.authenticatedUrl === undefined || typeof port !== 'number') {
-        return { status: 503, json: { ok: false, error: { code: 'gateway/unavailable', message: 'The local plugin route carrier is unavailable.' } } }
-      }
-      const origin = `http://127.0.0.1:${port}`
-      if (cookie === undefined) {
-        const launch = await fetch(connection.authenticatedUrl(`${origin}/`), { redirect: 'manual', signal })
-        const setCookie = typeof launch.headers.getSetCookie === 'function' ? launch.headers.getSetCookie() : []
-        cookie = setCookie.map(item => item.split(';', 1)[0]).join('; ') || undefined
-      }
-      response = await fetch(`${origin}/${route}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', ...(cookie === undefined ? {} : { cookie }) },
-        body: JSON.stringify(body ?? {}),
-        signal,
-      })
-      if (response.status === 401) cookie = undefined
+      response = await fetchOverPort(connection, readPort(), route, body, signal, () => cookie, next => { cookie = next })
+        ?? unavailable()
     }
     const text = await response.text()
     let json: unknown = null
@@ -52,6 +44,42 @@ export function createPluginRouteDispatcher(
     }
     return { status: response.status, json }
   }
+}
+
+function unavailable(): Response {
+  return new Response(JSON.stringify({ ok: false, error: { code: 'gateway/unavailable', message: 'The local plugin route carrier is unavailable.' } }), {
+    status: 503,
+    headers: { 'content-type': 'application/json' },
+  })
+}
+
+/** Authenticated local HTTP fetch, shared by the carrier-less path and the 404 retry. */
+async function fetchOverPort(
+  connection: PluginRouteConnectionLike | undefined,
+  port: number | undefined,
+  route: string,
+  body: unknown,
+  signal: AbortSignal,
+  readCookie: () => string | undefined,
+  writeCookie: (value: string | undefined) => void,
+): Promise<Response | undefined> {
+  if (connection?.authenticatedUrl === undefined || typeof port !== 'number') return undefined
+  const origin = `http://127.0.0.1:${port}`
+  let cookie = readCookie()
+  if (cookie === undefined) {
+    const launch = await fetch(connection.authenticatedUrl(`${origin}/`), { redirect: 'manual', signal })
+    const setCookie = typeof launch.headers.getSetCookie === 'function' ? launch.headers.getSetCookie() : []
+    cookie = setCookie.map(item => item.split(';', 1)[0]).join('; ') || undefined
+    writeCookie(cookie)
+  }
+  const response = await fetch(`${origin}/${route}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(cookie === undefined ? {} : { cookie }) },
+    body: JSON.stringify(body ?? {}),
+    signal,
+  })
+  if (response.status === 401) writeCookie(undefined)
+  return response
 }
 
 function withSignal<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
