@@ -19,7 +19,9 @@ function groupDevices(items: Device[]): DeviceRow[] {
   for (const d of items) (d.role === 'host' ? hosts : clients).set(d.name.trim().toLowerCase(), d)
   const grouped = new Set<string>(), rows: DeviceRow[] = []
   for (const [key, host] of hosts) {
-    const client = clients.get(key)
+    // 桌面端两条身份通常同名；部分版本会给客户端加后缀（如 "XBB-4.local 客户端"），
+    // 也按同一台机器合并。只接受一个匹配，避免把同名手机误并进来。
+    const client = clients.get(key) ?? [...clients.values()].find(c => c.name.trim().toLowerCase().startsWith(`${key} `))
     if (!client) continue
     grouped.add(key)
     rows.push({ key, name: host.name, platform: host.platform, online: host.online || client.online, host, client, children: [host, client] })
