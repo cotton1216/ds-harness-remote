@@ -303,7 +303,7 @@ export function buildTreeSections({
 
   const isFallbackList = wsList.some(ws => ws.workspaceId === 'default')
   const unassigned = filteredSessions.filter(session => (ownersBySession.get(session.sessionId) ?? []).length === 0)
-  if (!isFallbackList && unassigned.length > 0) {
+  if (!isFallbackList && unassigned.length > 0 && unassignedTitle !== undefined) {
     const groupId = `unassigned:${backend}`
     const partitioned = partitionPinned(unassigned)
     const isExpanded = expandedWorkspaces[groupId] ?? false
