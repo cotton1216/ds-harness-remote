@@ -700,6 +700,18 @@ export function createRemoteServer(config: Config) {
       const { items, nextCursor } = store.page(session.account, undefined, paginationCursor(requestUrl), paginationLimit(requestUrl))
       json(res, 200, { items: items.map(descriptor), nextCursor, serverUrl: url.origin, transport: 'webrtc' }); return
     }
+    // 手机端「解绑这台主机」：设备令牌只能删自己与指定 Host 的配对记录。
+    // 解绑不撤销账号成员身份，也不阻止用户之后手动重新连接；只清掉关系痕迹。
+    const unpairMatch = /^\/api\/v1\/account\/pairings\/([^/]+)$/.exec(path)
+    if (method === 'DELETE' && unpairMatch) {
+      const source = deviceAuth(req)
+      if (source.descriptor.role !== 'client') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+      const hostId = decodeURIComponent(unpairMatch[1]!)
+      const host = store.getOwned(hostId, source.accountId)
+      if (host.descriptor.role !== 'host') throw new ApiError('DEVICE_NOT_FOUND', 404)
+      store.removePairing(hostId, source.descriptor.deviceId)
+      json(res, 200, { status: 'unpaired' }); return
+    }
     // 管理台「主机 ↔ 手机」视图：按 Host 聚合已记录的建链关系。
     // account 关系来自同账号建链，guest 关系来自访客码；两者都只含元数据。
     if (method === 'GET' && path === '/api/v1/account/pairings') {
@@ -714,7 +726,8 @@ export function createRemoteServer(config: Config) {
       }
       const pairedClientIds = new Set(pairings.map(p => p.clientId))
       json(res, 200, {
-        hosts: hosts.map(host => ({
+        // 只列真正有配对关系的 Host；解绑后空壳主机不再占据视图。
+        hosts: hosts.filter(host => grouped.has(host.descriptor.deviceId)).map(host => ({
           host: descriptor(host),
           clients: (grouped.get(host.descriptor.deviceId) ?? [])
             .sort((a, b) => b.lastPairedAt - a.lastPairedAt)

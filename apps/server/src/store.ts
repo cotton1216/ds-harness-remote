@@ -562,6 +562,15 @@ export class Store {
       },
     })
   }
+  /** 手机主动解绑一台主机：只删自己与该 Host 的关系，不影响其它手机。 */
+  removePairing(hostId: string, clientId: string): boolean {
+    const key = `${hostId}/${clientId}`
+    if (!Object.hasOwn(this.state.pairings, key)) return false
+    const pairings = { ...this.state.pairings }
+    delete pairings[key]
+    this.commit({ ...this.state, pairings })
+    return true
+  }
   /** 某个账号下已记录的配对关系，按主机分组由调用方完成。 */
   pairingsOfAccount(accountId: string): Array<{ hostId: string; clientId: string; authorization: 'account' | 'guest'; firstPairedAt: number; lastPairedAt: number; count: number }> {
     return Object.values(this.state.pairings).filter(pairing => {

@@ -68,5 +68,12 @@ describe('客户端心跳与主机配对视图', () => {
     expect(pairings.data.hosts[0].clients[0].device.deviceId).toBe(phone.descriptor.deviceId)
     expect(pairings.data.hosts[0].clients[0].authorization).toBe('account')
     expect(pairings.data.unpairedClients).toHaveLength(0)
+
+    // 手机自己解绑这台主机：只删自己的关系，之后在未配对列表里可见。
+    const unpair = await call(`/account/pairings/${host.descriptor.deviceId}`, 'DELETE', undefined, phone.accessToken)
+    expect(unpair.status, JSON.stringify(unpair.data)).toBe(200)
+    const afterUnpair = await call('/account/pairings', 'GET', undefined, host.session)
+    expect(afterUnpair.data.hosts).toHaveLength(0)
+    expect(afterUnpair.data.unpairedClients.map((d: any) => d.deviceId)).toContain(phone.descriptor.deviceId)
   })
 })
