@@ -600,8 +600,6 @@ export class Gateway {
           : { authorization: 'guest' as const, grantScope: this.store.guestScope(peer.id) }),
       }
       this.links.set(link.id, link)
-      // 建链成功才记录配对关系；记录失败不能阻断连接本身。
-      try { this.store.recordPairing(host.id, peer.id, link.authorization ?? 'account') } catch (error) { this.logger.warn('pairing_record_failed', { host: host.id, client: peer.id, error: error instanceof Error ? error.message : String(error) }) }
       this.send(host, createControlFrame('connect.incoming', {
         connectionId: link.id,
         clientDeviceId: peer.id,
@@ -650,8 +648,11 @@ export class Gateway {
     if (frame.type === 'secure.handshake') {
       const step = (frame.payload as SecureHandshakePayload).step
       if (step === 1 && peer.id === link.client && link.stage === 'accepted') link.stage = 'handshake'
-      else if (step === 2 && peer.id === link.host && link.stage === 'handshake') link.stage = 'ready'
-      else throw new ApiError('INVALID_MESSAGE')
+      else if (step === 2 && peer.id === link.host && link.stage === 'handshake') {
+        link.stage = 'ready'
+        // 加密握手完成才算真正配对成功；Host 拒绝或握手失败不写入关系。
+        try { this.store.recordPairing(link.host, link.client, link.authorization ?? 'account') } catch (error) { this.logger.warn('pairing_record_failed', { host: link.host, client: link.client, error: error instanceof Error ? error.message : String(error) }) }
+      } else throw new ApiError('INVALID_MESSAGE')
     } else if (frame.type === 'relay') {
       const counter = (frame.payload as RelayPayload).counter
       if (link.stage !== 'ready' || counter <= (link.counters.get(peer.id) ?? -1)) throw new ApiError('INVALID_MESSAGE')
