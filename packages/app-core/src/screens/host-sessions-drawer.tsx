@@ -93,6 +93,7 @@ import {
 import { clampDrawerTranslate, shouldConfirmSwipeLeftClose, shouldStartSwipeLeftToClose } from '../lib/gesture-swipe-rules'
 import { createStoreGate, shouldAllowDrawerClose, useStoreGateSelector, type StoreGate } from '../lib/gated-store'
 import { buildTreeSections, applyManualOrder, reorderSessionIds } from '../lib/workspace-tree'
+import { resolveSessionWorkspaceIds } from '../lib/workspace-sessions'
 import { isDrawerHostHidden } from './bot/popover-menu'
 import { BotModalsGate, BotSidebarSection, useBotTeamLoad } from './bot-sidebar-section'
 import { HomeActionsMenu } from './setup-screens'
@@ -1187,35 +1188,21 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       backendWorkspaces.length > 0 ? backendWorkspaces : [{ workspaceId: 'default', title: 'Default', path: '', sessionIds: [] }]
 
     if (groupBy === 'workspace') {
-      const workspaceIdsBySession = new Map<string, string[]>()
-      for (const w of backendWorkspaces) {
-        const seenInWorkspace = new Set<string>()
-        for (const sid of w.sessionIds) {
-          if (seenInWorkspace.has(sid)) continue
-          seenInWorkspace.add(sid)
-          let owners = workspaceIdsBySession.get(sid)
-          if (owners === undefined) {
-            owners = []
-            workspaceIdsBySession.set(sid, owners)
-          }
-          owners.push(w.workspaceId)
-        }
-      }
       const sessionsByWorkspace = new Map<string, RemoteSession[]>()
       const unassignedSessions: RemoteSession[] = []
       for (const s of filteredSessions) {
-        const owners = workspaceIdsBySession.get(s.sessionId)
-        if (owners === undefined || owners.length === 0) {
+        const owners = resolveSessionWorkspaceIds(s, wsList)
+        if (owners.length === 0) {
           unassignedSessions.push(s)
-        } else {
-          for (const wsId of owners) {
-            let bucket = sessionsByWorkspace.get(wsId)
-            if (bucket === undefined) {
-              bucket = []
-              sessionsByWorkspace.set(wsId, bucket)
-            }
-            bucket.push(s)
+          continue
+        }
+        for (const wsId of owners) {
+          let bucket = sessionsByWorkspace.get(wsId)
+          if (bucket === undefined) {
+            bucket = []
+            sessionsByWorkspace.set(wsId, bucket)
           }
+          bucket.push(s)
         }
       }
       return [...recentSections, ...wsList.map(ws => {
@@ -1238,7 +1225,22 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           depth: 0,
           workspaceId: ws.workspaceId,
         }
-      })]
+      }), ...(backendWorkspaces.length > 0 && unassignedSessions.length > 0
+        ? [(() => {
+            const groupId = `unassigned:${backend}`
+            const partitioned = partitionPinned(unassignedSessions)
+            const isExpanded = expandedWorkspaces[groupId] ?? false
+            const limit = visibleCounts[groupId] ?? SESSION_PAGE_SIZE
+            return {
+              id: groupId,
+              title: strings.comfort.other,
+              total: partitioned.length,
+              expanded: isExpanded,
+              data: isExpanded ? partitioned.slice(0, limit) : [],
+              depth: 0,
+            }
+          })()]
+        : [])]
     }
 
     // groupBy === 'workspace-tree'
@@ -1255,6 +1257,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       partitionPinned,
       pageSize: SESSION_PAGE_SIZE,
       defaultExpanded: false,
+      unassignedTitle: strings.comfort.other,
     })
 
     return [...recentSections, ...treeSections]
