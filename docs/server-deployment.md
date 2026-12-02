@@ -16,7 +16,7 @@
 | 对外地址 | `https://118.196.18.181:8443` |
 | 主机 | `118.196.18.181`（hostname `VA`，SSH 别名 `xxtva`，root + `~/.ssh/id_ed25519`） |
 | 容器名 | `dsh-relay-multi` |
-| 镜像 | `dsh-relay-multi:pairing-presence-20261203`（本地构建，非 ghcr 官方镜像；上一版 `0.9.5-device-unbind` 容器保留为回滚） |
+| 镜像 | `dsh-relay-multi:pairing-presence-20261203b`（本地构建，非 ghcr 官方镜像；上一版 `0.9.5-device-unbind` 容器保留为回滚） |
 | 容器监听 | `127.0.0.1:18081 -> 8080/tcp`（只绑回环，不直接对外） |
 | 对外端口 | `8443` 由 nginx 提供 TLS 并反代到 18081 |
 | 数据 | docker volume `dsh-relay-multi-data` → `/data/state.json`（owner `1000:1000`，权限 `600`） |
