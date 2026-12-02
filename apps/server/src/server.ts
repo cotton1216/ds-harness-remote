@@ -36,6 +36,9 @@ import {
   parseAttentionWebhookUrl,
 } from './config.js'
 
+/** 客户端 HTTP 心跳的有效期；90 秒未续约即视为离线。 */
+const CLIENT_PRESENCE_TTL_MS = 90_000
+
 export interface Config {
   account?: string
   password?: string
@@ -508,10 +511,14 @@ export function createRemoteServer(config: Config) {
   })
   function descriptor(d: ReturnType<Store['get']>) {
     const attentionDigest = gateway.attentionDigest(d.descriptor.deviceId)
+    // 手机端不一定一直持有控制 WebSocket（进后台会被系统挂起），
+    // 因此客户端身份用「最近心跳」兜底在线状态；Host 仍要求真实长连接，
+    // 避免把已经睡死的电脑显示成可连接。
+    const heartbeatFresh = d.descriptor.role === 'client' && d.lastSeenAt > 0 && Date.now() - d.lastSeenAt < CLIENT_PRESENCE_TTL_MS
     return {
       ...d.descriptor,
       membershipId: `account:${d.accountId.slice(0, 16)}`,
-      online: gateway.peers.has(d.descriptor.deviceId),
+      online: gateway.peers.has(d.descriptor.deviceId) || heartbeatFresh,
       lastSeenAt: d.lastSeenAt,
       ...(d.guestOf === undefined ? {} : {
         guest: { hostDeviceId: d.guestOf, scope: d.guestScope ?? [], expiresAt: d.guestExpiresAt ?? 0 },
@@ -693,6 +700,36 @@ export function createRemoteServer(config: Config) {
       const { items, nextCursor } = store.page(session.account, undefined, paginationCursor(requestUrl), paginationLimit(requestUrl))
       json(res, 200, { items: items.map(descriptor), nextCursor, serverUrl: url.origin, transport: 'webrtc' }); return
     }
+    // 管理台「主机 ↔ 手机」视图：按 Host 聚合已记录的建链关系。
+    // account 关系来自同账号建链，guest 关系来自访客码；两者都只含元数据。
+    if (method === 'GET' && path === '/api/v1/account/pairings') {
+      const session = accountAuth(req)
+      const hosts = store.list(session.account).filter(d => d.descriptor.role === 'host')
+      const clients = store.list(session.account).filter(d => d.descriptor.role === 'client')
+      const pairings = store.pairingsOfAccount(session.accountId)
+      const grouped = new Map<string, typeof pairings>()
+      for (const pairing of pairings) {
+        const list = grouped.get(pairing.hostId) ?? []
+        list.push(pairing); grouped.set(pairing.hostId, list)
+      }
+      const pairedClientIds = new Set(pairings.map(p => p.clientId))
+      json(res, 200, {
+        hosts: hosts.map(host => ({
+          host: descriptor(host),
+          clients: (grouped.get(host.descriptor.deviceId) ?? [])
+            .sort((a, b) => b.lastPairedAt - a.lastPairedAt)
+            .map(pairing => ({
+              device: descriptor(store.get(pairing.clientId)),
+              authorization: pairing.authorization,
+              firstPairedAt: pairing.firstPairedAt,
+              lastPairedAt: pairing.lastPairedAt,
+              count: pairing.count,
+            })),
+        })),
+        // 同账号但还没和任何 Host 建过链的手机，单独列出，方便看出「有设备但没配对」。
+        unpairedClients: clients.filter(d => !pairedClientIds.has(d.descriptor.deviceId)).map(descriptor),
+      }); return
+    }
     // 已登录的账号会话、或**已授权的设备**都可以发码。
     // 设备发码是扫码配对的基础：桌面上只有设备令牌（授权码绑定拿不到账号会话），
     // 但这台设备本来就属于该账号，它有权再拉一台设备进来。
@@ -831,6 +868,13 @@ export function createRemoteServer(config: Config) {
       store.revoke(deviceAuth(req).descriptor.deviceId); json(res, 200, { status: 'revoked' }); return
     }
     if (method === 'GET' && path === '/api/v1/me') { json(res, 200, descriptor(deviceAuth(req))); return }
+    // 手机端登录后周期上报心跳：不占用 Host 的控制连接，也能让管理台看到
+    // 「最近活跃」。只更新本设备 lastSeenAt，不接受任意 deviceId。
+    if (method === 'POST' && path === '/api/v1/devices/self/presence') {
+      const source = deviceAuth(req)
+      store.touch(source.descriptor.deviceId)
+      json(res, 200, { online: true, lastSeenAt: Date.now() }); return
+    }
     if (method === 'GET' && path === '/api/v1/turn/credentials') {
       const source = deviceAuth(req)
       const connectionId = requestUrl.searchParams.get('connection_id') ?? ''

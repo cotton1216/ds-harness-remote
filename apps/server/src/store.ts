@@ -81,7 +81,23 @@ const ownedDeviceSchema = savedDeviceSchema.extend({
 const ownedTokenSchema = tokenSchema.extend({ accountId: z.string().length(64) })
 /** 单台 host 最多同时保留的访客设备数，防止一张码被无限转发。 */
 const GUEST_LIMIT = 16
-const stateSchema = z.object({ version: z.literal(2), accounts: z.record(z.string(), accountSchema), devices: z.record(z.string(), ownedDeviceSchema), tokens: z.record(z.string(), ownedTokenSchema) })
+const pairingSchema = z.object({
+  hostId: z.string(),
+  clientId: z.string(),
+  authorization: z.enum(['account', 'guest']),
+  firstPairedAt: z.number(),
+  lastPairedAt: z.number(),
+  count: z.number().int().positive(),
+})
+const stateSchema = z.object({
+  version: z.literal(2),
+  accounts: z.record(z.string(), accountSchema),
+  devices: z.record(z.string(), ownedDeviceSchema),
+  tokens: z.record(z.string(), ownedTokenSchema),
+  // 主机 ↔ 客户端最近一次成功建链的关系。历史状态没有该字段时按空表加载，
+  // 不需要升版本，也不会把已有设备/令牌判成损坏。
+  pairings: z.record(z.string(), pairingSchema).default({}),
+})
 export type SavedDevice = z.infer<typeof ownedDeviceSchema>
 type SavedToken = z.infer<typeof ownedTokenSchema>
 type State = z.infer<typeof stateSchema>
@@ -131,9 +147,10 @@ export class Store {
         accounts: { [accountId]: { account: old.account, salt: old.salt, verifier: old.verifier, disabled: true, kind: 'local' as const } },
         devices: Object.fromEntries(Object.entries(old.devices).map(([id, device]) => [id, { ...device, accountId }])),
         tokens: Object.fromEntries(Object.entries(old.tokens).map(([id, record]) => [id, { ...record, accountId }])),
+        pairings: {},
       }
     } else if (original !== undefined) this.state = stateSchema.parse(existing)
-    else this.state = { version: 2, accounts: {}, devices: {}, tokens: {} }
+    else this.state = { version: 2, accounts: {}, devices: {}, tokens: {}, pairings: {} }
     // 配置变更前验证全部旧记录，不能用令牌清理掩盖损坏的归属。
     for (const [id, entry] of Object.entries(this.state.accounts)) {
       if (id !== hash(entry.account)) throw new Error('Invalid stored account identity.')
@@ -516,6 +533,41 @@ export class Store {
   rename(id: string, name: string): void {
     const device = this.get(id)
     this.commit({ ...this.state, devices: { ...this.state.devices, [id]: { ...device, descriptor: { ...device.descriptor, name } } } })
+  }
+  /**
+   * 记录一次成功的 Host↔Client 建链。配对关系是账号内的「最近使用关系」，
+   * 不改变授权：账号客户端仍可连接同账号任意 Host，访客仍只限签发它的 Host。
+   * 每次建链只更新计数与最后时间，不保留连接凭据或流量内容。
+   */
+  recordPairing(hostId: string, clientId: string, authorization: 'account' | 'guest'): void {
+    const host = this.state.devices[hostId], client = this.state.devices[clientId]
+    if (!host || !client || host.revoked || client.revoked) return
+    if (host.descriptor.role !== 'host') return
+    if (authorization === 'guest') {
+      if (client.guestOf !== hostId) return
+    } else if (host.accountId !== client.accountId) return
+    const key = `${hostId}/${clientId}`
+    const old = this.state.pairings[key]
+    const now = Date.now()
+    this.commit({
+      ...this.state,
+      pairings: {
+        ...this.state.pairings,
+        [key]: {
+          hostId, clientId, authorization,
+          firstPairedAt: old?.firstPairedAt ?? now,
+          lastPairedAt: now,
+          count: (old?.count ?? 0) + 1,
+        },
+      },
+    })
+  }
+  /** 某个账号下已记录的配对关系，按主机分组由调用方完成。 */
+  pairingsOfAccount(accountId: string): Array<{ hostId: string; clientId: string; authorization: 'account' | 'guest'; firstPairedAt: number; lastPairedAt: number; count: number }> {
+    return Object.values(this.state.pairings).filter(pairing => {
+      const host = this.state.devices[pairing.hostId], client = this.state.devices[pairing.clientId]
+      return !!host && !!client && !host.revoked && !client.revoked && host.accountId === accountId && client.accountId === accountId
+    })
   }
   touch(id: string, clientVersion?: string, harnessVersion?: string): void {
     const device = this.get(id), descriptor = { ...device.descriptor }

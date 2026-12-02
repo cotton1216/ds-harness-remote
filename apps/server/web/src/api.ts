@@ -5,6 +5,12 @@ export interface Device {
   clientVersion: string; harnessVersion?: string; online: boolean; lastSeenAt?: number;
 }
 export interface DeviceList { items: Device[]; serverUrl: string; transport: string }
+export interface DevicePairing {
+  device: Device; authorization: 'account' | 'guest';
+  firstPairedAt: number; lastPairedAt: number; count: number;
+}
+export interface PairingHost { host: Device; clients: DevicePairing[] }
+export interface PairingList { hosts: PairingHost[]; unpairedClients: Device[] }
 export class RequestError extends Error {
   constructor(message: string, readonly status: number) { super(message) }
 }

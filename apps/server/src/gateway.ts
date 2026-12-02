@@ -600,6 +600,8 @@ export class Gateway {
           : { authorization: 'guest' as const, grantScope: this.store.guestScope(peer.id) }),
       }
       this.links.set(link.id, link)
+      // 建链成功才记录配对关系；记录失败不能阻断连接本身。
+      try { this.store.recordPairing(host.id, peer.id, link.authorization ?? 'account') } catch (error) { this.logger.warn('pairing_record_failed', { host: host.id, client: peer.id, error: error instanceof Error ? error.message : String(error) }) }
       this.send(host, createControlFrame('connect.incoming', {
         connectionId: link.id,
         clientDeviceId: peer.id,
