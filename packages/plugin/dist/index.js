@@ -65519,7 +65519,8 @@ var connectIncomingPayloadSchema = external_exports.object({
   connectionId: external_exports.string().min(1),
   clientDeviceId: external_exports.string().min(1),
   clientIdentityKey: identityKeySchema,
-  authorization: external_exports.literal("account"),
+  authorization: external_exports.enum(["account", "guest"]),
+  grantScope: external_exports.array(external_exports.string().min(1).max(32)).max(8).optional(),
   preferredTransports: external_exports.array(external_exports.unknown()).min(1).max(MAX_PREFERRED_TRANSPORT_ENTRIES).pipe(external_exports.array(transportEnum)),
   relayEndpoint: external_exports.string().url().optional(),
   relayTicket: external_exports.string().min(1).optional(),
@@ -75642,55 +75643,68 @@ var HostServerApi = class {
   }
   /**
    * 向调用方已信任的 Server 交换 IAM 账号会话，再注册 Host。
-   * IAM 与会话令牌只留在请求内存；不覆盖任何已有设备凭据、不轮换身份。
+   * IAM 与会话令牌只留在请求内存。
+   *
+   * 服务端吊销设备是**永久**的：`DELETE /account/devices/{id}` 之后同一 deviceId 再注册一律 403
+   * `DEVICE_REVOKED`。IAM 登录是用户的显式重新授权动作，所以这里和账号密码、OAuth 登录保持同一口径：
+   * 同 Server、同设备身份的旧凭据允许被这次授权覆盖（旧凭据已被吊销时这就是唯一出路）；
+   * 命中吊销且调用方提供 `recoverIdentity` 时轮换本机身份后重试一次。其它身份或其它 Server 的凭据
+   * 仍然要求显式迁移，不能在这里被悄悄覆盖。
    */
-  async authorizeWithIamToken(identity3, accessToken, signal) {
+  async authorizeWithIamToken(identity3, accessToken, signal, recoverIdentity) {
     if (this.role !== "host") {
       throw new ServerApiError("METHOD_NOT_ALLOWED", "IAM Host registration requires a Host device.", false);
     }
     this.bindIdentity(identity3);
     const epoch = this.credentialsEpoch;
-    try {
+    let session2;
+    const attempt = async (candidate, attemptEpoch) => {
       return await this.withRefreshLock(async () => {
         this.lifetime.signal.throwIfAborted();
         signal?.throwIfAborted();
-        this.assertCredentialsEpoch(epoch);
-        const generation = await this.store.authorizationGeneration();
+        this.assertCredentialsEpoch(attemptEpoch);
         if (await this.store.hasCredentials()) {
-          throw new ServerApiError("AUTHORIZATION_EXISTS", "Existing device credentials require explicit account migration.", false);
+          const existing = await this.store.load(this.baseUrl, candidate.deviceId);
+          if (existing === void 0) {
+            throw new ServerApiError("AUTHORIZATION_EXISTS", "Existing device credentials require explicit account migration.", false);
+          }
         }
-        const login2 = validateWebLogin(await this.publicRequest("/api/v1/auth/iam", {
+        const generation = await this.store.authorizationGeneration();
+        session2 ??= validateWebLogin(await this.publicRequest("/api/v1/auth/iam", {
           method: "POST",
           body: JSON.stringify({ token: accessToken }),
           signal
         }));
-        if (login2.expiresAt <= Date.now()) {
+        if (session2.expiresAt <= Date.now()) {
           throw new ServerApiError("INVALID_MESSAGE", "The Server returned an expired account session.", false);
         }
         const tokens = validateTokens(await this.publicRequest("/api/v1/devices/register", {
           method: "POST",
-          body: JSON.stringify({ v: 1, device: this.deviceDescriptor(identity3) }),
+          body: JSON.stringify({ v: 1, device: this.deviceDescriptor(candidate) }),
           signal
-        }, login2.token));
+        }, session2.token));
         this.lifetime.signal.throwIfAborted();
         signal?.throwIfAborted();
         await this.store.requireGeneration(generation);
-        await this.store.requireIdentity(identity3.deviceId);
-        this.assertCredentialsEpoch(epoch);
-        await this.saveEnrollmentWhileLocked(epoch, {
+        await this.store.requireIdentity(candidate.deviceId);
+        this.assertCredentialsEpoch(attemptEpoch);
+        await this.saveEnrollmentWhileLocked(attemptEpoch, {
           serverUrl: this.baseUrl,
-          deviceId: identity3.deviceId,
+          deviceId: candidate.deviceId,
           authorizationMethod: "account",
-          account: login2.account,
+          account: session2.account,
           ...tokens
         });
-        return { method: "account", account: login2.account, expiresAt: login2.expiresAt, isAdmin: login2.isAdmin };
+        return { method: "account", account: session2.account, expiresAt: session2.expiresAt, isAdmin: session2.isAdmin };
       });
+    };
+    try {
+      return await attempt(identity3, epoch);
     } catch (error62) {
-      if (error62 instanceof ServerCredentialsBusyError) {
-        throw new ServerApiError(error62.code, error62.message, false);
-      }
-      throw error62;
+      if (!(error62 instanceof ServerApiError) || error62.code !== "DEVICE_REVOKED" || recoverIdentity === void 0) throw error62;
+      const generation = await this.store.authorizationGeneration();
+      const replacement = await this.recoverRevokedIdentity(recoverIdentity, epoch, generation);
+      return await attempt(replacement.identity, replacement.epoch);
     }
   }
   async authorizeOwnedRole(identity3, authorizingAccessToken, account, source) {
@@ -76187,8 +76201,17 @@ function parseAuthorizedPeer(value) {
     identityKey: item.identityKey,
     membershipId: item.membershipId,
     ...typeof item.online === "boolean" ? { online: item.online } : {},
-    ...typeof item.lastSeenAt === "number" && Number.isSafeInteger(item.lastSeenAt) ? { lastSeenAt: item.lastSeenAt } : {}
+    ...typeof item.lastSeenAt === "number" && Number.isSafeInteger(item.lastSeenAt) ? { lastSeenAt: item.lastSeenAt } : {},
+    ...parseGuestGrant(item.guest) === void 0 ? {} : { guest: parseGuestGrant(item.guest) }
   };
+}
+function parseGuestGrant(value) {
+  if (value === void 0) return void 0;
+  const item = requireRecord(value, "guest grant");
+  if (typeof item.hostDeviceId !== "string" || item.hostDeviceId.length === 0 || !Array.isArray(item.scope) || typeof item.expiresAt !== "number" || !Number.isSafeInteger(item.expiresAt)) {
+    throw new ServerApiError("INVALID_MESSAGE", "The Server returned invalid guest grant data.", false);
+  }
+  return { hostDeviceId: item.hostDeviceId, scope: item.scope.filter((entry) => typeof entry === "string"), expiresAt: item.expiresAt };
 }
 function parseIceServer(value) {
   const parsed = parseRtcIceServer(value);
@@ -115173,7 +115196,7 @@ var ConnectionController = class {
     }
     await Promise.all(replaced.map((connection2) => this.disconnect(connection2, "CONNECTION_REPLACED")));
     const router = this.createRouter(
-      { connectionId, peerDeviceId: channel.peerDeviceId, peerIdentityKey: channel.peerIdentityKey, memberRelayUpload: () => channel.memberRelayUpload === true, transportMode: () => channel.mode, sameLinkIpv6Endpoints: channel.sameLinkIpv6Endpoints?.bind(channel), lanWebAddress: channel.lanWebAddress?.bind(channel), createTransportUpgradeHost: channel.createTransportUpgradeHost?.bind(channel) },
+      { connectionId, peerDeviceId: channel.peerDeviceId, ...channel.grantScope === void 0 ? {} : { grantScope: channel.grantScope }, peerIdentityKey: channel.peerIdentityKey, memberRelayUpload: () => channel.memberRelayUpload === true, transportMode: () => channel.mode, sameLinkIpv6Endpoints: channel.sameLinkIpv6Endpoints?.bind(channel), lanWebAddress: channel.lanWebAddress?.bind(channel), createTransportUpgradeHost: channel.createTransportUpgradeHost?.bind(channel) },
       (message) => this.sendTo(connectionId, channel, message)
     );
     const connection = {
@@ -115691,7 +115714,7 @@ var HOST_CAPABILITIES = [
   "agent.acp.transfer.v1"
 ];
 var RpcRouter = class {
-  constructor(maxPending = 128, logger2, _reserved, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, compaction, lanUpload, transportUpgrade, sessionTransfer, dshWeb, lanWeb, sameLinkIpv6Endpoints, workspaceGit, attention) {
+  constructor(maxPending = 128, logger2, _reserved, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, compaction, lanUpload, transportUpgrade, sessionTransfer, dshWeb, lanWeb, sameLinkIpv6Endpoints, workspaceGit, attention, allowedDomains) {
     this.maxPending = maxPending;
     this.logger = logger2;
     this.harnessRemote = harnessRemote;
@@ -115711,6 +115734,7 @@ var RpcRouter = class {
     this.sameLinkIpv6Endpoints = sameLinkIpv6Endpoints;
     this.workspaceGit = workspaceGit;
     this.attention = attention;
+    this.allowedDomains = allowedDomains;
   }
   active = 0;
   async closePeerStreams() {
@@ -115737,6 +115761,9 @@ var RpcRouter = class {
     if (!parsedPayload.success) return createRpcError(message.id, "INVALID_MESSAGE", "The RPC request payload is invalid.");
     if (!apiMethods.has(parsedPayload.data.method)) {
       return createRpcError(message.id, "METHOD_NOT_FOUND", "The requested method does not exist.");
+    }
+    if (this.allowedDomains !== void 0 && !this.allowedDomains.some((domain2) => parsedPayload.data.method.startsWith(`${domain2}.`))) {
+      return createRpcError(message.id, "MEMBERSHIP_REQUIRED", "This remote connection is limited to its granted domains.");
     }
     const request2 = message;
     if (this.active >= this.maxPending) {
@@ -116631,6 +116658,20 @@ var HostServerConnection = class {
       return;
     }
     if (this.socket !== sourceSocket) return;
+    if (payload.authorization === "guest") {
+      const grant = descriptor.guest;
+      if (grant === void 0 || grant.hostDeviceId !== this.identity.deviceId || grant.expiresAt <= Date.now() || payload.grantScope.some((scope3) => !grant.scope.includes(scope3))) {
+        this.sendControl("connect.rejected", { connectionId: payload.connectionId });
+        this.logger.warn("connection rejected by guest grant", {
+          clientDeviceId: shortId3(payload.clientDeviceId),
+          reason: grant === void 0 ? "missing-grant" : grant.expiresAt <= Date.now() ? "expired" : "scope-mismatch"
+        });
+        return;
+      }
+    } else if (descriptor.guest !== void 0) {
+      this.sendControl("connect.rejected", { connectionId: payload.connectionId });
+      return;
+    }
     if (descriptor.role !== "client" || descriptor.deviceId !== payload.clientDeviceId || descriptor.identityKey !== payload.clientIdentityKey) {
       this.sendControl("connect.rejected", { connectionId: payload.connectionId });
       this.logger.warn("connection rejected by peer identity validation", {
@@ -116671,6 +116712,7 @@ var HostServerConnection = class {
       prologue: createNoisePrologue(payload.connectionId, this.identity.deviceId, peer.deviceId)
     });
     const tunnel = {
+      ...payload.authorization === "guest" ? { grantScope: descriptor.guest.scope, guestExpiresAt: descriptor.guest.expiresAt } : {},
       memberUploadExpiresAt: payload.memberUploadExpiresAt,
       recoveryTicket: this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY) ? payload.recoveryTicket : void 0,
       relayRecoveryTicket: this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY) ? payload.relayRecoveryTicket : void 0,
@@ -117430,6 +117472,10 @@ var ServerNoiseChannel = class {
   security;
   peerDeviceId;
   peerIdentityKey;
+  /** 访客连接的可用域白名单；账号成员为 undefined。 */
+  get grantScope() {
+    return this.tunnel.grantScope;
+  }
   mode;
   createTransportUpgradeHost;
   transmitSequenced;
@@ -117645,7 +117691,7 @@ function requireHelloAck(value) {
 }
 function requireConnectIncoming(value) {
   const payload = requireObject(value);
-  if (typeof payload.connectionId !== "string" || typeof payload.clientDeviceId !== "string" || typeof payload.clientIdentityKey !== "string" || payload.authorization !== "account" || !Array.isArray(payload.preferredTransports)) {
+  if (typeof payload.connectionId !== "string" || typeof payload.clientDeviceId !== "string" || typeof payload.clientIdentityKey !== "string" || payload.authorization !== "account" && payload.authorization !== "guest" || payload.authorization === "guest" && (!Array.isArray(payload.grantScope) || payload.grantScope.length === 0) || !Array.isArray(payload.preferredTransports)) {
     throw new ControlConnectionError("INVALID_MESSAGE", "connect.incoming payload is invalid.");
   }
   return payload;
@@ -120399,7 +120445,8 @@ var HostPluginRuntime = class {
         this.attention.createPeerRoute(
           context.connectionId,
           (event2) => send(createEvent("attention.follow.event", event2))
-        )
+        ),
+        context.grantScope
       );
     }, this.logger);
     if (config2.serverUrl !== void 0) {
@@ -120661,7 +120708,12 @@ var HostPluginRuntime = class {
     if (this.serverApi === void 0) {
       throw new ServerApiError("SERVER_NOT_CONFIGURED", "Configure serverUrl before enabling Host access.", false);
     }
-    const result = await this.serverApi.authorizeWithIamToken(this.currentIdentity(), accessToken, signal);
+    const result = await this.serverApi.authorizeWithIamToken(
+      this.currentIdentity(),
+      accessToken,
+      signal,
+      (reset) => this.recoverHostIdentity(reset)
+    );
     if (!this.closed) this.serverConnection?.resume();
     this.logger.info("Host authorized through IAM session exchange");
     return result;

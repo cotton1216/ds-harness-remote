@@ -71,8 +71,16 @@ const accountSchema = z.object({
   // Defaulted so a v2 file written before IAM support still parses unchanged.
   kind: z.enum(['local', 'iam']).default('local'), displayName: z.string().optional(),
 })
-const ownedDeviceSchema = savedDeviceSchema.extend({ accountId: z.string().length(64) })
+const ownedDeviceSchema = savedDeviceSchema.extend({
+  accountId: z.string().length(64),
+  // 访客设备：属于签发方 host 的账号目录，但只有该 host 的连接权，且只能在 guestScope 内使用。
+  guestOf: z.string().optional(),
+  guestScope: z.array(z.string()).optional(),
+  guestExpiresAt: z.number().optional(),
+})
 const ownedTokenSchema = tokenSchema.extend({ accountId: z.string().length(64) })
+/** 单台 host 最多同时保留的访客设备数，防止一张码被无限转发。 */
+const GUEST_LIMIT = 16
 const stateSchema = z.object({ version: z.literal(2), accounts: z.record(z.string(), accountSchema), devices: z.record(z.string(), ownedDeviceSchema), tokens: z.record(z.string(), ownedTokenSchema) })
 export type SavedDevice = z.infer<typeof ownedDeviceSchema>
 type SavedToken = z.infer<typeof ownedTokenSchema>
@@ -345,6 +353,8 @@ export class Store {
     const accountId = this.selectedAccount(account)
     const old = Object.hasOwn(this.state.devices, descriptor.deviceId) ? this.state.devices[descriptor.deviceId] : undefined
     const previousOwner = old?.accountId
+    // 访客身份只能由 guest 码写入，普通注册不得把它覆盖成账号成员。
+    if (old?.guestOf !== undefined) throw new ApiError('DEVICE_NOT_FOUND', 404)
     if (old && old.accountId !== accountId) {
       // 同一物理设备换账号只认「设备公钥一致」，否则一律按不存在处理，不暴露归属差异。
       if (!this.rebind || old.descriptor.identityKey !== descriptor.identityKey) throw new ApiError('DEVICE_NOT_FOUND', 404)
@@ -367,6 +377,69 @@ export class Store {
     }
     this.onInvalidate(descriptor.deviceId)
     return result
+  }
+  /**
+   * 访客注册：设备进入 host 的账号目录，但带 guestOf 标记，只允许连这台 host，
+   * 且只在 guestScope 里生效。绝不接受 host 角色，避免访客变成第二台主机。
+   */
+  registerGuest(descriptor: AccountDeviceDescriptor, hostDeviceId: string, scope: readonly string[], expiresAt: number): ReturnType<Store['issue']> {
+    const host = this.get(hostDeviceId)
+    if (host.revoked || host.descriptor.role !== 'host') throw new ApiError('DEVICE_NOT_FOUND', 404)
+    if (descriptor.role !== 'client') throw new ApiError('INVALID_MESSAGE', 409)
+    const accountId = host.accountId
+    const old = Object.hasOwn(this.state.devices, descriptor.deviceId) ? this.state.devices[descriptor.deviceId] : undefined
+    if (old?.guestOf !== hostDeviceId) {
+      // 已在别处登记的设备不能被访客码「接管」，否则等于用一张码劫持别人的设备身份。
+      if (old !== undefined) throw new ApiError('PEER_IDENTITY_MISMATCH', 409)
+    }
+    if (old?.revoked) throw new ApiError('DEVICE_REVOKED', 403)
+    if (old && old.descriptor.identityKey !== descriptor.identityKey) throw new ApiError('PEER_IDENTITY_MISMATCH', 409)
+    if (old?.guestOf === hostDeviceId && (old.guestExpiresAt ?? 0) > Date.now()) {
+      // 同一访客重复兑换时只刷新权限，不占用新的访客名额。
+    } else if (this.guestsOfHost(hostDeviceId).filter(id => id !== descriptor.deviceId).length >= GUEST_LIMIT) {
+      throw new ApiError('RATE_LIMITED', 429)
+    }
+    const devices = {
+      ...this.state.devices,
+      [descriptor.deviceId]: {
+        descriptor: structuredClone(descriptor), accountId, revoked: false,
+        lastSeenAt: old?.lastSeenAt ?? 0,
+        guestOf: hostDeviceId, guestScope: [...scope], guestExpiresAt: expiresAt,
+      },
+    }
+    const tokens = { ...this.state.tokens }
+    for (const key of this.tokensByDevice.get(descriptor.deviceId) ?? []) delete tokens[key]
+    const result = this.issue(descriptor.deviceId, undefined, undefined, { ...this.state, devices, tokens })
+    let owned = this.devicesByAccount.get(accountId)
+    if (!owned) { owned = new Set(); this.devicesByAccount.set(accountId, owned) }
+    owned.add(descriptor.deviceId)
+    this.reindexAccountDevices(accountId)
+    this.onInvalidate(descriptor.deviceId)
+    return result
+  }
+  guestOf(id: string): string | undefined {
+    const device = Object.hasOwn(this.state.devices, id) ? this.state.devices[id] : undefined
+    if (!device || device.revoked || device.guestOf === undefined) return undefined
+    if ((device.guestExpiresAt ?? 0) <= Date.now()) return undefined
+    return device.guestOf
+  }
+  guestScope(id: string): string[] {
+    const device = Object.hasOwn(this.state.devices, id) ? this.state.devices[id] : undefined
+    if (!device || device.revoked || device.guestOf === undefined) return []
+    if ((device.guestExpiresAt ?? 0) <= Date.now()) return []
+    return device.guestScope ?? []
+  }
+  /** 访客只允许连接签发它的那台 host，绝不能借用账号归属去连别的设备。 */
+  guestMayLink(guestDeviceId: string, hostDeviceId: string): boolean {
+    const owner = this.guestOf(guestDeviceId)
+    if (owner === undefined) return false
+    const host = Object.hasOwn(this.state.devices, hostDeviceId) ? this.state.devices[hostDeviceId] : undefined
+    return host !== undefined && !host.revoked && owner === hostDeviceId
+  }
+  guestsOfHost(hostDeviceId: string): string[] {
+    return Object.values(this.state.devices)
+      .filter(device => device.guestOf === hostDeviceId && !device.revoked)
+      .map(device => device.descriptor.deviceId)
   }
   private issue(deviceId: string, refreshTokenExpiresAt = Date.now() + 30 * 86400_000, previous?: { token: string; record: SavedToken }, base: State = this.state) {
     const tokens = { ...base.tokens }

@@ -10,6 +10,7 @@
  */
 
 import type { RemoteSession } from '../types'
+import { resolveSessionWorkspaceIds } from './workspace-sessions'
 
 /** Normalize separators for comparison without interpreting POSIX backslashes as separators. */
 export function folderPath(path: string): string {
@@ -186,6 +187,7 @@ export function buildTreeSections({
   partitionPinned,
   pageSize = 3,
   defaultExpanded = true,
+  unassignedTitle,
 }: {
   backend: string
   wsList: readonly WorkspaceItemLike[]
@@ -199,9 +201,20 @@ export function buildTreeSections({
   partitionPinned: (items: RemoteSession[]) => RemoteSession[]
   pageSize?: number
   defaultExpanded?: boolean
+  unassignedTitle?: string
 }): TreeSectionResult[] {
   const parents = buildWorkspaceTreeParents(wsList)
   const allAncestorIds = new Set<string>()
+  // Host catalogs can lag session/list; fall back to cwd matching so a session
+  // never disappears just because its workspace's sessionIds is stale.
+  const ownersBySession = new Map<string, string[]>()
+  for (const session of filteredSessions) {
+    ownersBySession.set(session.sessionId, resolveSessionWorkspaceIds(session, wsList))
+  }
+  const sessionBelongs = (workspaceId: string, session: RemoteSession) => {
+    const owners = ownersBySession.get(session.sessionId) ?? []
+    return workspaceId === 'default' ? owners.length === 0 : owners.includes(workspaceId)
+  }
   for (const parentId of parents.values()) {
     if (parentId) allAncestorIds.add(parentId)
   }
@@ -209,12 +222,7 @@ export function buildTreeSections({
   let searchAncestors = new Set<string>()
   if (searchQuery.trim()) {
     const hitWorkspaceIds = wsList
-      .filter(ws => {
-        const isDefault = ws.workspaceId === 'default'
-        return filteredSessions.some(s =>
-          isDefault ? !backendWorkspaces.some(w => w.sessionIds.includes(s.sessionId)) : ws.sessionIds.includes(s.sessionId)
-        )
-      })
+      .filter(ws => filteredSessions.some(s => sessionBelongs(ws.workspaceId, s)))
       .map(ws => ws.workspaceId)
     searchAncestors = resolveSearchHitAncestors(hitWorkspaceIds, parents)
   }
@@ -232,10 +240,7 @@ export function buildTreeSections({
 
   const renderWorkspaceNode = (ws: WorkspaceItemLike, depth: number) => {
     const groupId = `workspace:${backend}:${ws.workspaceId}`
-    const isDefault = ws.workspaceId === 'default'
-    let wsSessions = filteredSessions.filter(s =>
-      isDefault ? !backendWorkspaces.some(w => w.sessionIds.includes(s.sessionId)) : ws.sessionIds.includes(s.sessionId)
-    )
+    let wsSessions = filteredSessions.filter(s => sessionBelongs(ws.workspaceId, s))
     if (orderBy === 'manual') {
       wsSessions = applyManualOrder(wsSessions, manualOrders[groupId])
     }
@@ -294,6 +299,24 @@ export function buildTreeSections({
 
   for (const root of rootWorkspaces) {
     renderWorkspaceNode(root, 0)
+  }
+
+  const isFallbackList = wsList.some(ws => ws.workspaceId === 'default')
+  const unassigned = filteredSessions.filter(session => (ownersBySession.get(session.sessionId) ?? []).length === 0)
+  if (!isFallbackList && unassigned.length > 0 && unassignedTitle !== undefined) {
+    const groupId = `unassigned:${backend}`
+    const partitioned = partitionPinned(unassigned)
+    const isExpanded = expandedWorkspaces[groupId] ?? false
+    const limit = visibleCounts[groupId] ?? pageSize
+    treeSections.push({
+      id: groupId,
+      title: unassignedTitle ?? '',
+      total: partitioned.length,
+      expanded: isExpanded,
+      data: isExpanded ? partitioned.slice(0, limit) : [],
+      depth: 0,
+      hasMoreFooter: true,
+    })
   }
 
   return treeSections

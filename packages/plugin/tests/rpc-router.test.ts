@@ -382,3 +382,14 @@ function createRouter(
   } as unknown as HarnessRemoteBridge
   return new RpcRouter(undefined, logger, undefined, bridge, capabilities, codex, undefined, undefined, workspaceTypes, pluginRoute)
 }
+
+describe('访客域白名单', () => {
+  it('只放行 codex.* 且拒绝其它域', async () => {
+    const codex = { call: vi.fn(async () => ({ ok: true })), closeAll: vi.fn(async () => undefined), compactHistoryEnabled: false } as unknown as CodexPeerBridge
+    const router = new RpcRouter(undefined, undefined, undefined, undefined, undefined, codex, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, ['codex'])
+    const allowed = await router.handle(createRpcRequest('codex.app.call', { method: 'account/read', params: {} }))
+    expect(allowed.type).toBe('rpc.response')
+    const blocked = await router.handle(createRpcRequest('harness.remote.call', { endpoint: 'session/list', payload: { args: {} } }))
+    expect(blocked).toMatchObject({ type: 'rpc.error', payload: { code: 'MEMBERSHIP_REQUIRED' } })
+  })
+})
