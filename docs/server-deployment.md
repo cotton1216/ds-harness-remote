@@ -16,7 +16,7 @@
 | 对外地址 | `https://118.196.18.181:8443` |
 | 主机 | `118.196.18.181`（hostname `VA`，SSH 别名 `xxtva`，root + `~/.ssh/id_ed25519`） |
 | 容器名 | `dsh-relay-multi` |
-| 镜像 | `dsh-relay-multi:0.9.1-unified-fallback`（本地构建，非 ghcr 官方镜像） |
+| 镜像 | `dsh-relay-multi:pairing-presence-20261203`（本地构建，非 ghcr 官方镜像；上一版 `0.9.5-device-unbind` 容器保留为回滚） |
 | 容器监听 | `127.0.0.1:18081 -> 8080/tcp`（只绑回环，不直接对外） |
 | 对外端口 | `8443` 由 nginx 提供 TLS 并反代到 18081 |
 | 数据 | docker volume `dsh-relay-multi-data` → `/data/state.json`（owner `1000:1000`，权限 `600`） |
@@ -41,6 +41,12 @@ dsh-relay-multi 容器 (node dist/main.js, uid 1000)
    ▼
 volume dsh-relay-multi-data → /data/state.json
 ```
+
+## 2.1 设备在线与配对（2026-12-03）
+
+- 手机端登录后每 45 秒调用 `POST /api/v1/devices/self/presence` 刷新 `lastSeenAt`，不占用 Host 控制 WebSocket；管理台的客户端在线状态按 90 秒心跳窗口判定，避免一进后台就显示离线。Host 仍只认真实长连接。
+- 成功建立 Host↔Client 链路时写入 `state.json` 的 `pairings` 表（只存设备 ID、授权类型、首末时间与次数，不存流量或凭据）。`GET /api/v1/account/pairings` 按 Host 聚合给管理台，支持一台 Host 多条手机关系；账号客户端仍保持原有「同账号可连任意 Host」授权，不做 ACL 收窄。
+- 管理台把同名（或客户端名以 Host 名加空格开头）的 Host/Client 两条身份合并为「桌面双身份」一行，展开后仍可分别改名/删除。
 
 ## 3. 镜像构建
 
