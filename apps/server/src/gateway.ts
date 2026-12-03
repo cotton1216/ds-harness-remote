@@ -289,12 +289,12 @@ export class Gateway {
     if (peer.ws.bufferedAmount > 4 * MAX_RELAY_FRAME_BYTES) { this.disconnect(peer.id, 'SLOW_CONSUMER'); return }
     peer.ws.send(JSON.stringify(frame))
   }
-  private drop(link: Link, code: string): void {
+  private drop(link: Link, code: string, retryable = true): void {
     this.links.delete(link.id)
     this.recordDroppedLink(link)
     for (const id of [link.host, link.client]) {
       const p = this.peers.get(id)
-      if (p && (p.role === 'client' || modernHost(p.version))) this.send(p, createControlFrame('error', { code, message: code, connectionId: link.id, retryable: true }))
+      if (p && (p.role === 'client' || modernHost(p.version))) this.send(p, createControlFrame('error', { code, message: code, connectionId: link.id, retryable }))
     }
   }
   /**
@@ -305,7 +305,7 @@ export class Gateway {
     let dropped = 0
     for (const link of this.links.values()) {
       if (link.host === hostId && link.client === clientId) {
-        this.drop(link, code)
+        this.drop(link, code, false)
         dropped += 1
       }
     }
