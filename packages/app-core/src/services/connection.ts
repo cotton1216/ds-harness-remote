@@ -1,6 +1,7 @@
 import { MEMBER_RELAY_UPLOAD_CAPABILITY } from '@dsh-remote/protocol'
 import {
   WORKSPACE_GIT_CAPABILITY,
+  WORKSPACE_GIT_TURN_CAPABILITY,
   ATTENTION_INBOX_CAPABILITY,
   ATTENTION_SIGNAL_CAPABILITY,
   DSH_WEB_CAPABILITY,
@@ -88,6 +89,7 @@ export class AndroidRemoteConnection {
   private lanUploads?: LanUploadRoutes
   private sessionEventsSupported = false
   private workspaceGitSupported = false
+  private workspaceGitTurnsSupported = false
   private pluginRouteSupported = false
   private attentionInboxSupported = false
   private pushWakeSupported = false
@@ -240,6 +242,7 @@ export class AndroidRemoteConnection {
         this.codex = undefined
         this.sessionEventsSupported = false
         this.workspaceGitSupported = false
+        this.workspaceGitTurnsSupported = false
         this.attentionInboxSupported = false
         this.pushWakeSupported = false
         this.attentionClient = undefined
@@ -370,6 +373,7 @@ export class AndroidRemoteConnection {
   private applyBackendFeatures(core: RemoteClientCore, features: RemoteHostFeatures): void {
     this.sessionEventsSupported = features.sessionEvents
     this.workspaceGitSupported = features.capabilities.includes(WORKSPACE_GIT_CAPABILITY)
+    this.workspaceGitTurnsSupported = features.capabilities.includes(WORKSPACE_GIT_TURN_CAPABILITY)
     this.pluginRouteSupported = features.pluginRoute
     if (!this.pluginRouteSupported) this.botClient = undefined
     this.lanWeb = features.capabilities.includes(DSH_WEB_LAN_CAPABILITY)
@@ -583,6 +587,10 @@ export class AndroidRemoteConnection {
     return this.workspaceGitSupported
   }
 
+  hasWorkspaceGitTurns(): boolean {
+    return this.workspaceGitTurnsSupported
+  }
+
   hasCodex(): boolean {
     return this.codex !== undefined && this.codexAvailable
   }
@@ -748,6 +756,7 @@ export class AndroidRemoteConnection {
     this.codexAvailable = false
     this.codexConfigured = false
     this.workspaceGitSupported = false
+    this.workspaceGitTurnsSupported = false
     this.attentionInboxSupported = false
     this.pushWakeSupported = false
     this.attentionClient = undefined

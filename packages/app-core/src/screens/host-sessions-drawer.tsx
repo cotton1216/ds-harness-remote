@@ -59,7 +59,7 @@ import type { AgentBackend, RemoteSession, WorkspaceView } from '../types'
 import { strings } from '../locales/i18n'
 import { ErrorBanner, GroupCard, GroupRow, IconButton, SectionTitle } from '../ui/components'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
-import { androidRipple, continuousRadius, elevationStyle, tabularNumsStyle } from '../ui/platform-style'
+import { continuousRadius, elevationStyle, tabularNumsStyle } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { easingCurve, indicatorGeometry, motionTokens, resolveMotion } from '../ui/motion'
@@ -389,7 +389,6 @@ const WorkspaceSectionHeader = memo(function WorkspaceSectionHeader({
     <Pressable
       accessibilityRole="button"
       accessibilityHint={workspace ? strings.workspaces.options : undefined}
-      android_ripple={androidRipple(colors)}
       onPress={() => onToggle(sectionId)}
       onLongPress={() => {
         if (workspace) onLongPress(workspace)
@@ -417,7 +416,6 @@ const WorkspaceSectionHeader = memo(function WorkspaceSectionHeader({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={strings.workspaces.newSessionIn(title)}
-            android_ripple={androidRipple(colors, true)}
             hitSlop={8}
             onPress={e => {
               e.stopPropagation()
@@ -1867,7 +1865,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         accessibilityRole="button"
         accessibilityLabel={`${deviceName ?? strings.devices.title} · ${strings.devices.openInfo}`}
         disabled={connectionPhase !== 'connected' || onOpenDeviceInfo === undefined}
-        android_ripple={androidRipple(colors)}
         onPress={() => {
           Keyboard.dismiss()
           onOpenDeviceInfo?.()
@@ -1881,7 +1878,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         accessibilityRole="button"
         accessibilityLabel={`${deviceName ?? strings.devices.title} · ${strings.remoteHosts.switchTitle}`}
         disabled={onOpenHostSwitcher === undefined}
-        android_ripple={androidRipple(colors)}
         onPress={() => { Keyboard.dismiss(); onOpenHostSwitcher?.() }}
         hitSlop={4}
         style={({ pressed }) => [styles.hostFooterInfo, pressed && styles.pressedBg]}
@@ -2176,7 +2172,6 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={strings.settings.title}
-                android_ripple={androidRipple(colors, true)}
                 onPress={() => {
                   Keyboard.dismiss()
                   onOpenSettings()

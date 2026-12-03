@@ -29,6 +29,7 @@
     "plugins": [
       "./plugins/with-remote-foreground-service",
       "./plugins/with-app-name",
+      "./plugins/with-markdown-link-font",
       "expo-file-system",
       [
         "expo-splash-screen",
@@ -39,7 +40,7 @@
           "backgroundColor": "#FFFFFF",
           "dark": {
             "image": "./assets/splash-brand-dark.png",
-            "backgroundColor": "#000000"
+            "backgroundColor": "#121212"
           }
         }
       ],
