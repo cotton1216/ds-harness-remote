@@ -332,6 +332,7 @@ export class HostPluginRuntime {
           context.connectionId,
           event => send(createEvent('attention.follow.event', event)),
         ),
+        context.grantScope,
       )
     }, this.logger)
     if (config.serverUrl !== undefined) {
@@ -421,6 +422,29 @@ export class HostPluginRuntime {
     this.currentIdentity()
     this.codex.tryRecoverOnDemand()
     return this.connections.accept(channel)
+  }
+
+  /**
+   * Pairing payload for the mobile scan flow: a fresh one-time code plus the
+   * identity the phone should connect to afterwards.
+   */
+  async pairingCode(): Promise<{
+    code: string
+    expiresAt: number
+    serverUrl: string
+    hostDeviceId?: string
+    hostName?: string
+  }> {
+    const api = this.serverApi
+    if (api === undefined) throw new Error('This Host is not configured for a Server yet.')
+    const { code, expiresAt } = await api.createPairingCode()
+    return {
+      code,
+      expiresAt,
+      serverUrl: this.config.serverUrl ?? '',
+      ...(this.identity === undefined ? {} : { hostDeviceId: this.identity.deviceId }),
+      hostName: this.config.deviceName,
+    }
   }
 
   hostStatus(): HostRemoteStatus {
@@ -557,6 +581,23 @@ export class HostPluginRuntime {
     this.initializePairing()
     this.logger.info('Host authorization cleared')
     if (revokeFailure !== undefined) throw revokeFailure
+  }
+
+  /** 使用受信任中继交换 IAM 会话；已有凭据和设备身份保持不变。 */
+  async authorizeHostWithIamToken(accessToken: string, signal?: AbortSignal): Promise<DeviceAuthorization> {
+    if (this.closed) throw new ServerApiError('CONNECTION_CLOSED', 'Remote runtime is closed.', false)
+    if (this.serverApi === undefined) {
+      throw new ServerApiError('SERVER_NOT_CONFIGURED', 'Configure serverUrl before enabling Host access.', false)
+    }
+    const result = await this.serverApi.authorizeWithIamToken(
+      this.currentIdentity(),
+      accessToken,
+      signal,
+      reset => this.recoverHostIdentity(reset),
+    )
+    if (!this.closed) this.serverConnection?.resume()
+    this.logger.info('Host authorized through IAM session exchange')
+    return result
   }
 
   async authorizeHostAsOwned(accessToken: string, account?: string, source?: OwnedRoleSource): Promise<DeviceAuthorization> {
@@ -810,12 +851,14 @@ export class HostPluginRuntime {
 
   private hostWorkspaceTypes(): RemoteWorkspaceTypeDescription[] {
     const types: RemoteWorkspaceTypeDescription[] = []
-    if (this.codex.isAvailable()) {
+    // Publish the codex entry even while its App Server is restarting or
+    // unavailable, so clients can explain the gap instead of hiding Codex.
+    if (this.codex.isAvailable() || this.config.codex.enabled) {
       types.push({
         id: 'codex',
         name: 'CodeX',
         capability: 'codex.appserver.v1',
-        available: true,
+        available: this.codex.isAvailable(),
       })
     }
     const readyBackends = this.acp.availableBackends()

@@ -2,13 +2,13 @@
 
 **English** · [中文](README.zh.md)
 
-A single-account Remote Server with WebRTC (LAN / P2P / TURN) and end-to-end encrypted Relay, configured through environment variables. Its Web UI includes a landing page, sign-in, and device status page. The Server is deployed separately from the Host plugin bundle.
+A self-hosted Remote Server with local multi-account and optional IAM/OIDC sign-in, WebRTC (LAN / P2P / TURN) and end-to-end encrypted Relay, configured through environment variables. Its Web UI includes a landing page, sign-in, and device status page. The Server is deployed separately from the Host plugin bundle.
 
 This remains a small self-hosted Server that we intend to maintain. The product shape of the full Server Web is still evolving, so this repository does not promise to open source the current or future full site.
 
 ## Self-hosted Web flow
 
-The `/` landing page links to `/app/login`; a successful sign-in continues to `/app/remote`. Point both Host and Client at the same Server URL and use the same account and password. Device credentials are persisted by the Server, while Web sessions use an HttpOnly cookie.
+The `/` landing page links to `/app/login`; a successful sign-in continues to `/app/remote`. Point both Host and Client at the same Server URL and sign in with the same authorized account (local password or configured external identity). Device credentials are persisted by the Server, while Web sessions use an HttpOnly cookie.
 
 The device list lets you rename a device and revoke ones you no longer use (`DELETE /api/v1/account/devices/:id`, requires a Web session). A revoked device disappears from the list immediately and all of its access/refresh credentials stop working; the record is kept as a revoked tombstone, so the same `deviceId` cannot register again with either the original or a new key. The device itself clears its local credentials on `DEVICE_REVOKED` and registers a rotated identity the next time you sign in.
 
@@ -85,8 +85,8 @@ Open <http://localhost:8080>. Set the same Server URL on your Host and Client, t
 
 | Variable | Purpose / default |
 | --- | --- |
-| `DSH_SERVER_ACCOUNT` | Required login account |
-| `DSH_SERVER_PASSWORD` | Required; at least 12 characters |
+| `DSH_SERVER_ACCOUNT` | Legacy single local login account; use instead of `DSH_SERVER_ACCOUNTS_JSON` |
+| `DSH_SERVER_PASSWORD` | Legacy single local password; at least 12 characters |
 | `DSH_SERVER_PUBLIC_URL` | Browser-facing URL; default `http://localhost:8080` |
 | `DSH_SERVER_HOST` | Listen / port-binding address; default `127.0.0.1`, use `0.0.0.0` for LAN access |
 | `DSH_SERVER_PORT` | Default `8080` |
@@ -98,7 +98,20 @@ Open <http://localhost:8080>. Set the same Server URL on your Host and Client, t
 | `DSH_SERVER_TURN_USERNAME` | Static TURN username for deployments that cannot use a shared secret; mutually exclusive with `DSH_SERVER_TURN_SECRET` |
 | `DSH_SERVER_TURN_PASSWORD` | Static TURN password; must be set together with `DSH_SERVER_TURN_USERNAME` |
 | `DSH_SERVER_TURN_TTL_SECONDS` | TURN credential lifetime in seconds, 60–3600, default `300` (applies to short-lived credentials only) |
+| `DSH_SERVER_ACCOUNTS_JSON` | Optional JSON array of `{ "account": "…", "password": "…", "disabled": false }`; replaces (cannot combine with) `DSH_SERVER_ACCOUNT` / `DSH_SERVER_PASSWORD`. Passwords must be at least 12 characters |
+| `DSH_IAM_OIDC_ISSUER` | Optional. OIDC issuer base without trailing slash; all three `DSH_IAM_OIDC_*` values are required to enable it |
+| `DSH_IAM_OIDC_CLIENT_ID` | Optional. Client id registered with IAM; must match the mobile app's dart-define of the same name |
+| `DSH_IAM_OIDC_CLIENT_SECRET` | Optional. **Server side only** — never ship it to the app, commit it, or log it |
 | `DSH_SERVER_ATTENTION_WEBHOOK_URL` | Optional zero-plaintext blind attention webhook URL; empty (default) disables it. Allows only `https:` or loopback `http://127.0.0.1` / `http://localhost` / `http://[::1]`, rejects embedded credentials, and never follows redirects |
+
+## IAM OIDC sign-in
+
+`POST /api/v1/auth/iam/oidc` is available only when all three `DSH_IAM_OIDC_*` variables are non-empty; with any missing, it returns 404. The mobile app sends a one-time `code`, the PKCE `codeVerifier`, `redirectUri` and `nonce`; the Server exchanges the code with `client_secret`, verifies the `id_token` locally and uses `sub` as the account key. Full setup notes and mobile build flags are in [`.env.example`](.env.example). Endpoints, integration parameters, probe results and the remaining mobile-side gaps are in the [IAM OIDC integration guide](../../docs/iam-oidc-integration.md).
+
+- Register `dshgo://auth/callback` as an allowed `redirect_uri` in IAM — **exact match**, no extra query string. The mobile app opens the authorization page in the system browser and handles both `?code=...&state=...` and `?error=access_denied&state=...` callbacks (see §8.2 of the integration guide).
+- Build the mobile app with `--dart-define=DSH_IAM_OIDC_ISSUER=<same issuer>` and `--dart-define=DSH_IAM_OIDC_CLIENT_ID=<same client id>`; an empty client id makes the app show a "not configured" state instead of the sign-in page.
+- `client_secret` lives only in the Server's environment. Never send it to the mobile app.
+- OIDC sign-in does not require a local password account. Explicitly configured local accounts remain available alongside it; use `DSH_SERVER_ACCOUNTS_JSON` for multiple accounts, or the legacy `DSH_SERVER_ACCOUNT` / `DSH_SERVER_PASSWORD` pair for one account.
 
 For public access, use an HTTPS reverse proxy and set `DSH_SERVER_PUBLIC_URL` to your domain. The proxy must support WebSocket Upgrade at `/ws/v1/connect` with an idle timeout above 75 seconds.
 
@@ -144,9 +157,9 @@ Tests: `pnpm --filter @dsh-remote/server test`. Cross-machine and long-running v
 
 Not for now. The product shape of Server Web is still being worked out and will continue to evolve with that direction. This repository only promises to maintain the small self-hosted version described above.
 
-### Why are multi-account support, full membership, and Remote Web not included?
+### Are full membership and Remote Web included?
 
-These capabilities are not especially difficult to build, but users have different scenarios and trade-offs, so it is reasonable to adapt them to your own needs. Remote Web may be added to this Server after it becomes stable; there is no fixed schedule.
+No. This branch supports local multi-account and optional IAM/OIDC sign-in, but does not include the full membership site, Remote Web session UI, or Admin. The full site design remains separate.
 
 ## Release Tag checks
 

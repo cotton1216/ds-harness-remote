@@ -16,6 +16,161 @@ const cleanupContract1 = async () => {
 afterEach(cleanupContract1)
 
 describe('HostServerApi', () => {
+
+  it('交换 IAM 会话后用中继会话注册 Host，磁盘只保存设备凭据', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-iam-register-'))
+    directories.push(directory)
+    const identity = hostIdentity()
+    const store = new ServerCredentialStore(directory)
+    const iamToken = 'iam-access-token-fixture-value'
+    const sessionToken = 'relay-session-token-fixture-value'
+    const issued = tokens()
+    const fetchMock = vi.fn<typeof fetch>(async (url, init) => {
+      expect(init?.redirect).toBe('manual')
+      if (String(url).endsWith('/auth/iam')) {
+        expect(JSON.parse(String(init?.body))).toEqual({ token: iamToken })
+        expect(init?.headers).not.toHaveProperty('Authorization')
+        return json({ token: sessionToken, account: '员工', expiresAt: Date.now() + 60_000, isAdmin: false })
+      }
+      expect(String(url)).toBe('https://example.invalid/api/v1/devices/register')
+      expect(init?.headers).toMatchObject({ Authorization: `Bearer ${sessionToken}` })
+      expect(JSON.parse(String(init?.body))).toMatchObject({ v: 1, device: { deviceId: identity.deviceId, role: 'host', identityKey: identity.publicKey } })
+      return json(issued)
+    })
+    const api = new HostServerApi('https://example.invalid', store, fetchMock)
+    await expect(api.authorizeWithIamToken(identity, iamToken)).resolves.toMatchObject({ method: 'account', account: '员工' })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const saved = await readFile(join(directory, 'server-credentials.json'), 'utf8')
+    expect(saved).not.toContain(iamToken)
+    expect(saved).not.toContain(sessionToken)
+    expect(JSON.parse(saved)).toMatchObject({ authorizationMethod: 'account', account: '员工', ...issued })
+  })
+
+  it('IAM 注册拒绝错误类型、无效会话、重定向与晚到注销响应', async () => {
+    await runScenarios([
+      { name: 'IAM 404', stage: 1, response: errorJson('METHOD_NOT_FOUND', 'missing', 404), code: 'METHOD_NOT_FOUND' },
+      { name: 'IAM 401', stage: 1, response: errorJson('AUTH_INVALID', 'invalid', 401), code: 'AUTH_INVALID' },
+      { name: 'IAM 503', stage: 1, response: errorJson('IAM_UNAVAILABLE', 'unavailable', 503), code: 'CONNECTION_FAILED' },
+      { name: '错误令牌类型', stage: 1, response: json(tokens()), code: 'INVALID_MESSAGE' },
+      { name: '过期会话', stage: 1, response: json({ token: 'relay-session-token-fixture', account: '员工', expiresAt: 1, isAdmin: false }), code: 'INVALID_MESSAGE' },
+      { name: 'IAM 同源重定向', stage: 1, response: new Response(null, { status: 307, headers: { Location: '/api/v1/other' } }), code: 'CONNECTION_FAILED' },
+      { name: '注册异源重定向', stage: 2, response: new Response(null, { status: 302, headers: { Location: 'https://other.invalid' } }), code: 'CONNECTION_FAILED' },
+      { name: '设备令牌无效', stage: 2, response: json({ token: 'relay-session-token-fixture' }), code: 'INVALID_MESSAGE' },
+      { name: '注销时会话响应到达', stage: 1, abort: true, response: json({ token: 'relay-session-token-fixture', account: '员工', expiresAt: Date.now() + 60_000, isAdmin: false }) },
+    ].map(row => ({ name: row.name, run: async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'dsh-iam-failure-'))
+      directories.push(directory)
+      const store = new ServerCredentialStore(directory)
+      const controller = new AbortController()
+      let calls = 0
+      const fetchMock = vi.fn<typeof fetch>(async (_url, init) => {
+        expect(init?.redirect).toBe('manual')
+        calls += 1
+        if (calls !== row.stage) return json({ token: 'relay-session-token-fixture', account: '员工', expiresAt: Date.now() + 60_000, isAdmin: false })
+        if (row.abort) controller.abort()
+        return row.response.clone()
+      })
+      const api = new HostServerApi('https://example.invalid', store, fetchMock)
+      const result = api.authorizeWithIamToken(hostIdentity(), 'iam-access-token-fixture-value', controller.signal)
+      if (row.code) await expect(result).rejects.toMatchObject({ code: row.code })
+      else await expect(result).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
+      expect(calls).toBe(row.stage)
+      expect(await store.hasCredentials()).toBe(false)
+    } })))
+  })
+
+  it('其他 Server 或其他设备的凭据仍不静默重绑', async () => {
+    await runScenarios(['其他 Server', '其他设备'].map(name => ({ name, run: async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'dsh-iam-existing-'))
+      directories.push(directory)
+      const identity = hostIdentity()
+      const store = new ServerCredentialStore(directory)
+      await store.save({ serverUrl: name === '其他 Server' ? 'https://other.invalid' : 'https://example.invalid',
+        deviceId: name === '其他设备' ? 'other-device' : identity.deviceId, authorizationMethod: 'owned_device', ...tokens() })
+      const before = await readFile(join(directory, 'server-credentials.json'))
+      const fetchMock = vi.fn<typeof fetch>()
+      const api = new HostServerApi('https://example.invalid', store, fetchMock)
+      await expect(api.authorizeWithIamToken(identity, 'iam-access-token-fixture-value')).rejects.toMatchObject({ code: 'AUTHORIZATION_EXISTS' })
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(await readFile(join(directory, 'server-credentials.json'))).toEqual(before)
+    } })))
+  })
+
+  it('同身份的 IAM 登录是一次重新授权，用新凭据覆盖旧记录', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-iam-same-identity-'))
+    directories.push(directory)
+    const identity = hostIdentity()
+    const store = new ServerCredentialStore(directory)
+    await store.save({
+      serverUrl: 'https://example.invalid', deviceId: identity.deviceId, authorizationMethod: 'account',
+      ...tokens({ accessToken: 'stale-access-token', refreshToken: 'stale-refresh-token' }),
+    })
+    const issued = tokens({ accessToken: 'fresh-access-token', refreshToken: 'fresh-refresh-token' })
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ token: 'relay-session-token', account: '员工', expiresAt: Date.now() + 60_000, isAdmin: false }))
+      .mockResolvedValueOnce(json(issued))
+    const api = new HostServerApi('https://example.invalid', store, fetchMock)
+    await expect(api.authorizeWithIamToken(identity, 'iam-access-token-fixture-value')).resolves.toMatchObject({ method: 'account', account: '员工' })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(await store.load('https://example.invalid', identity.deviceId)).toMatchObject(issued)
+  })
+
+  it('IAM 登录命中 DEVICE_REVOKED 时轮换本机身份并重新注册一次', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-iam-revoked-'))
+    directories.push(directory)
+    const identities = new IdentityStore({ directory })
+    const revoked = await identities.loadOrCreate('Host')
+    const store = new ServerCredentialStore(directory)
+    await store.save({
+      serverUrl: 'https://example.invalid', deviceId: revoked.deviceId, authorizationMethod: 'account',
+      ...tokens({ accessToken: 'revoked-access-token' }),
+    })
+    const issued = tokens({ accessToken: 'recovered-access-token' })
+    const registered: string[] = []
+    const fetchMock = vi.fn<typeof fetch>(async (url, init) => {
+      if (String(url).endsWith('/auth/iam')) {
+        return json({ token: 'relay-session-token', account: '员工', expiresAt: Date.now() + 60_000, isAdmin: false })
+      }
+      const body = JSON.parse(String(init?.body)) as { device: { deviceId: string } }
+      registered.push(body.device.deviceId)
+      return registered.length === 1 ? errorJson('DEVICE_REVOKED', 'device was revoked', 403) : json(issued)
+    })
+    const api = new HostServerApi('https://example.invalid', store, fetchMock)
+    const resetIds: string[] = []
+    await expect(api.authorizeWithIamToken(revoked, 'iam-access-token-fixture-value', undefined, reset => {
+      resetIds.push(reset.deviceId)
+      return identities.reset('Host', { authorizationReset: reset })
+    })).resolves.toMatchObject({ method: 'account', account: '员工' })
+    expect(registered).toHaveLength(2)
+    expect(registered[0]).toBe(revoked.deviceId)
+    expect(resetIds).toEqual([revoked.deviceId])
+    const rotated = registered[1]!
+    expect(rotated).not.toBe(revoked.deviceId)
+    expect(await store.load('https://example.invalid', revoked.deviceId)).toBeUndefined()
+    expect(await store.load('https://example.invalid', rotated)).toMatchObject(issued)
+  })
+  it('mints a fresh pairing code using the authenticated Host device token', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-pairing-code-'))
+    directories.push(directory)
+    const identity = hostIdentity()
+    const store = new ServerCredentialStore(directory)
+    await store.save({
+      serverUrl: 'https://dsh.r2049.cn', deviceId: identity.deviceId,
+      authorizationMethod: 'host_registration_code', ...tokens(),
+    })
+    const expiresAt = Date.now() + 600_000
+    const fetchMock = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) =>
+      json({ code: 'ABCD-EFGH', expiresAt })) as unknown as typeof fetch
+    const api = new HostServerApi('https://dsh.r2049.cn', store, fetchMock)
+    api.bindIdentity(identity)
+
+    await expect(api.createPairingCode()).resolves.toEqual({ code: 'ABCD-EFGH', expiresAt })
+    const [url, init] = vi.mocked(fetchMock).mock.calls[0]!
+    expect(String(url)).toBe('https://dsh.r2049.cn/api/v1/account/registration-codes')
+    expect(init?.method).toBe('POST')
+    expect(init?.headers).toMatchObject({ Authorization: `Bearer ${tokens().accessToken}` })
+  })
+
   it('discovers on the issuing server, scopes TURN to Pro and falls back only for a missing route', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-host-discovery-'))
     directories.push(directory)
@@ -49,7 +204,7 @@ describe('HostServerApi', () => {
     const requests = fetcher.mock.calls.map(([url]) => String(url))
     expect(requests[1]).toBe(pro + '/api/v1/turn/credentials?connection_id=connection')
     expect(requests.filter((_, i) => i !== 1)).toEqual(Array(5).fill(primary + '/api/v1/routing/host'))
-    expect(fetcher.mock.calls.every(([, init]) => init?.redirect === 'error')).toBe(true)
+    expect(fetcher.mock.calls.every(([, init]) => init?.redirect === 'manual')).toBe(true)
   })
 
   it.each(['https://test-dsh.r2049.cn', 'https://test-pro.r2049.cn'])(
@@ -85,7 +240,7 @@ describe('HostServerApi', () => {
         expect(fetcher.mock.calls).toHaveLength(7)
         for (const [url, init] of fetcher.mock.calls) {
           expect(String(url)).toBe(issuer + '/api/v1/routing/hosts/target%2Fhost')
-          expect(init).toMatchObject({ redirect: 'error', cache: 'no-store' })
+          expect(init).toMatchObject({ redirect: 'manual', cache: 'no-store' })
           expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer access-token-value')
         }
       } finally { api.close() }
@@ -173,6 +328,7 @@ describe('HostServerApi', () => {
     const api = new HostServerApi('https://dsh.r2049.cn', store, fetchMock)
     await expect(api.authenticate(identity)).rejects.toMatchObject({ code: 'SERVER_CREDENTIALS_LOCK_DIRECTORY', retryable: false })
     expect(fetchMock).not.toHaveBeenCalled()
+
   })
 
   it('cancels runtime-owned HTTP work through response consumption and rejects requests after close', async () => {

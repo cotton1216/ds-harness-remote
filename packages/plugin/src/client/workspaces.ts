@@ -191,6 +191,25 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const providerRequestRun = React.useRef(0)
     const [qrSession, setQrSession] = React.useState<OAuthQrSession | undefined>(undefined)
     const [qrImage, setQrImage] = React.useState<string | undefined>(undefined)
+    // 扫码配对：桌面出码，手机扫码后绑定同一账号并直连本机。
+    const [pairing, setPairing] = React.useState<{
+      code: string
+      expiresAt: number
+      serverUrl: string
+      hostDeviceId?: string
+      hostName?: string
+    } | undefined>(undefined)
+    const [pairingImage, setPairingImage] = React.useState<string | undefined>(undefined)
+    const [pairingBusy, setPairingBusy] = React.useState(false)
+    const [pairingError, setPairingError] = React.useState<string | undefined>(undefined)
+    const [pairingNow, setPairingNow] = React.useState(Date.now())
+    React.useEffect(() => {
+      if (pairing === undefined) return
+      const timer = window.setInterval(() => setPairingNow(Date.now()), 1000)
+      return () => window.clearInterval(timer)
+    }, [pairing])
+    const pairingExpired = pairing !== undefined && pairing.expiresAt <= pairingNow
+    const pairingSeconds = pairing === undefined ? 0 : Math.max(0, Math.ceil((pairing.expiresAt - pairingNow) / 1000))
     const [qrExpired, setQrExpired] = React.useState(false)
     const [qrFailed, setQrFailed] = React.useState(false)
     const [hostEmail, setHostEmail] = React.useState('')
@@ -431,6 +450,10 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
 
     const selectLoginMethod = (method: LoginMethod | 'device_pairing'): void => {
       loginMethodManuallySelected.current = true
+      if (method === 'pair') {
+        // Explicitly entering or clicking the pairing tab requests a fresh code.
+        void startPairing()
+      }
       if (method === loginMethod) return
       qrFlowRun.current += 1
       setLoginMethod(method)
@@ -445,6 +468,17 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       Number(b.id === props.preferredQrProvider) - Number(a.id === props.preferredQrProvider))
     const selectedProvider = oauthProviders.find(item => `oauth:${item.id}` === loginMethod)
     const scanLabel = t('scanWithProvider', { provider: selectedProvider?.displayName ?? '' })
+    const pairVisible = !savingServer && !serverDirty && loginMethod === 'pair'
+    // 进入「扫码连接手机」时自动出码。挂在副作用上而不是点击回调里：
+    // 从任何路径进入该面板都会发码，不依赖某一次点击是否命中。
+    React.useEffect(() => {
+      if (!open || !pairVisible || pairingBusy || pairingError !== undefined) return
+      // 过期即自动换新码：面板停在扫码页时不应让人对着死码反复扫。
+      if (pairing !== undefined && !pairingExpired) return
+      void startPairing()
+      // startPairing 每次渲染都是新引用，故意只跟随进入面板与当前码状态。
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, pairVisible, pairing, pairingExpired, pairingBusy, pairingError])
     const passwordVisible = !savingServer && !serverDirty && loginMethod === 'password' && (
       loginMethodManuallySelected.current || (!providersLoading && oauthProviders.length === 0)
     )
@@ -1041,6 +1075,51 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       }
     }
 
+    /**
+     * 生成扫码配对二维码。载荷带 server + 码 + 本机 deviceId，
+     * 手机扫完就能直接连这台机器，不用再从列表里挑。
+     */
+    const startPairing = async (): Promise<void> => {
+      if (pairingBusy) return
+      setPairingBusy(true)
+      setPairingError(undefined)
+      setPairing(undefined)
+      setPairingImage(undefined)
+      setPairingNow(Date.now())
+      try {
+        const pair = await props.control<{
+          code: string
+          expiresAt: number
+          serverUrl: string
+          hostDeviceId?: string
+          hostName?: string
+        }>('host.pairing-code')
+        const query = [
+          'v=1',
+          `s=${encodeURIComponent(pair.serverUrl)}`,
+          `c=${encodeURIComponent(pair.code)}`,
+          ...(pair.hostDeviceId === undefined ? [] : [`h=${encodeURIComponent(pair.hostDeviceId)}`]),
+          ...(pair.hostName === undefined ? [] : [`n=${encodeURIComponent(pair.hostName)}`]),
+        ].join('&')
+        // 先落地码值：即便下面的二维码渲染失败，用户仍能读到 8 位码手动输入。
+        setPairing(pair)
+        try {
+          const image = await QRCode.toDataURL(`dsh-remote://bind?${query}`, {
+            width: 208,
+            margin: 1,
+            errorCorrectionLevel: 'M',
+          })
+          setPairingImage(image)
+        } catch (renderError) {
+          setPairingError(messageOf(renderError, t))
+        }
+      } catch (reason) {
+        setPairingError(connectionErrorMessageFor(reason, t))
+      } finally {
+        setPairingBusy(false)
+      }
+    }
+
     const openLocalWorkspaces = async (): Promise<void> => {
       setBusy(true)
       setError(undefined)
@@ -1454,6 +1533,17 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
           React.createElement(React.Fragment, null,
             needsAuthorization === undefined && busy
               ? React.createElement('p', null, t('checkingConnection')) : null,
+            /*
+             * 本机 Host 状态原先藏在「客户端已登录」之后，没登录时完全看不到。
+             * 这里只保留一行状态，扫码入口放在登录卡片的 tab 里，
+             * 避免页面级卡片和登录卡片的布局互相挤压。
+             */
+            status?.hostAuthorizationAvailable
+              ? React.createElement('p', { className: 'dshRemoteSettingsState', role: 'status' },
+                `${t('thisMachineHost')} · `,
+                status.host?.online ? t('hostStatusOnline') : t('hostStatusOffline'),
+                status.host?.account === undefined ? '' : ` · ${status.host.account}`)
+              : null,
             needsAuthorization ? React.createElement('section', { className: 'dshRemoteEnable' },
               React.createElement('div', { className: 'dshRemoteLoginHeading' },
                 React.createElement('a', {
@@ -1475,21 +1565,50 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                   'aria-selected': passwordVisible, 'aria-controls': 'dsh-remote-password-panel',
                   className: passwordVisible ? 'isActive' : '', disabled: busy || savingServer || serverDirty,
                   onClick: () => selectLoginMethod('password'),
-                }, t('accountPasswordLogin'))),
+                }, t('accountPasswordLogin')),
+                status?.hostAuthorizationAvailable
+                  ? React.createElement('button', {
+                    type: 'button', role: 'tab', id: 'dsh-remote-pair-tab',
+                    'aria-selected': pairVisible, 'aria-controls': 'dsh-remote-pair-panel',
+                    className: pairVisible ? 'isActive' : '', disabled: busy || savingServer || serverDirty,
+                    onClick: () => selectLoginMethod('pair'),
+                  }, t('pairWithPhone'))
+                  : null),
               React.createElement('div', { className: 'dshRemoteLoginContent' },
               providersLoading && loginMethod !== 'device_pairing' ? React.createElement('p', { role: 'status' }, t('loadingLoginProviders')) : null,
               providersFailed ? React.createElement('p', { role: 'status' },
                 t('noLoginProviders'), ' ', React.createElement('button', {
                   type: 'button', disabled: busy || savingServer || serverDirty,
-                  onClick: () => setProviderReload(value => value + 1),
+                  onClick: () => { setError(undefined); setProviderReload(value => value + 1) },
                 }, t('retryLoginProviders'))) : null,
-              !savingServer && !serverDirty && !providersLoading && !providersFailed && oauthProviders.length === 0 && loginMethod !== 'device_pairing'
+              !pairVisible && !savingServer && !serverDirty && !providersLoading && !providersFailed && oauthProviders.length === 0
+                && loginMethod !== 'device_pairing'
                 ? React.createElement('p', { role: 'status' }, t('noLoginProviders')) : null,
               loginMethod === 'device_pairing' && pairingAvailable && status?.hostAuthorizationAvailable
                 ? React.createElement('div', { role: 'tabpanel', id: 'dsh-remote-pairing-panel', 'aria-labelledby': 'dsh-remote-pairing-tab', className: 'dshRemotePanelPairing' },
                   React.createElement(HostPairingPanel, { key: status.serverUrl ?? '', control: props.control,
                     serverUrl: status.serverUrl ?? '', disabled: busy || savingServer || serverDirty, t,
                     onComplete: () => refreshRemote() }))
+                : pairVisible
+                ? React.createElement('div', {
+                  className: 'dshRemoteQrLogin', role: 'tabpanel', id: 'dsh-remote-pair-panel',
+                  'aria-labelledby': 'dsh-remote-pair-tab',
+                },
+                  pairingImage === undefined || pairingExpired
+                    ? React.createElement('div', { className: 'dshRemoteQrPlaceholder', 'aria-busy': pairingBusy },
+                      React.createElement('span', null, pairingExpired ? t('pairingQrExpired') : pairingBusy ? t('loadingSettings') : t('pairWithPhone')))
+                    : React.createElement('img', { src: pairingImage, width: 184, height: 184, alt: t('pairWithPhone') }),
+                  React.createElement('strong', null, pairingExpired ? '' : pairing?.code ?? ''),
+                  pairing === undefined || pairingExpired ? null : React.createElement('p', { role: 'status' }, t('pairingCountdown', { seconds: String(pairingSeconds) })),
+                  React.createElement('p', null, t('pairingExpiresHint')),
+                  pairingError === undefined
+                    ? null
+                    : React.createElement('p', { className: 'dshRemoteConnectionIssue', role: 'status' }, pairingError),
+                  pairingExpired || pairingError !== undefined
+                    ? React.createElement('button', {
+                      type: 'button', disabled: pairingBusy || busy, onClick: () => void startPairing(),
+                    }, t(pairingBusy ? 'loadingSettings' : 'pairingRegenerate'))
+                    : null)
                 : passwordVisible
                 ? React.createElement('div', {
                   className: 'dshRemoteClientLogin', role: 'tabpanel', id: 'dsh-remote-password-panel',

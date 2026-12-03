@@ -3,7 +3,9 @@ import type { Volatile, VolatileSnapshot } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 
-export const DEFAULT_REMOTE_SERVER_URL = 'https://dsh.r2049.cn'
+/** Self-hosted deployments can override the default relay without changing explicit serverUrl. */
+export const DEFAULT_REMOTE_SERVER_URL =
+  process.env.DSH_REMOTE_DEFAULT_SERVER?.trim() || 'https://dsh.r2049.cn'
 export const DEFAULT_DETACHED_APPROVAL_GRACE_SEC = 300
 export const MAX_DETACHED_APPROVAL_GRACE_SEC = 600
 

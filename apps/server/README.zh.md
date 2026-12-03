@@ -2,13 +2,13 @@
 
 [English](README.md) · **中文**
 
-单账号 Remote Server，支持 WebRTC（LAN / P2P / TURN）与端到端加密 Relay，环境变量配置账号密码，Web 提供首页、登录和设备状态页。Server 不包含在 Host 插件 bundle 中，需要单独部署。
+自部署 Remote Server，支持本地多账号及可选 IAM/OIDC 登录、WebRTC（LAN / P2P / TURN）与端到端加密 Relay，环境变量配置账号密码，Web 提供首页、登录和设备状态页。Server 不包含在 Host 插件 bundle 中，需要单独部署。
 
 当前版本定位为继续维护的最小自部署 Server。完整 Server Web 的产品形态仍在调整，暂不承诺在本仓库开源当前或未来的完整站点。
 
 ## 自部署页面
 
-首页地址是 `/`，点击“开始使用”进入登录页；登录成功后进入 `/app/remote` 设备列表。Host 和客户端都填写同一个 Server 地址，并使用相同的账号密码登录。设备凭据由 Server 保存，Web 登录会话使用 HttpOnly Cookie。
+首页地址是 `/`，点击“开始使用”进入登录页；登录成功后进入 `/app/remote` 设备列表。Host 和客户端都填写同一个 Server 地址，并使用同一获授权账号登录（本地口令或已配置的外部身份）。设备凭据由 Server 保存，Web 登录会话使用 HttpOnly Cookie。
 
 设备列表可改动设备名称，也可撤销不再使用的设备（`DELETE /api/v1/account/devices/:id`，需 Web 登录会话）。撤销后该设备立即从列表消失、原有 access/refresh 凭据全部失效，设备记录保留为已撤销状态（同一 `deviceId` 不能再用原密钥或新密钥重新登记）；设备侧收到 `DEVICE_REVOKED` 后会清除本地凭据，重新登录即轮换新身份重新登记。
 
@@ -85,8 +85,8 @@ node --env-file=.env dist/main.js
 
 | 环境变量 | 用途 / 默认值 |
 | --- | --- |
-| `DSH_SERVER_ACCOUNT` | 必填，登录账号 |
-| `DSH_SERVER_PASSWORD` | 必填，至少 12 字符 |
+| `DSH_SERVER_ACCOUNT` | 兼容旧版的单个本地账号；与 `DSH_SERVER_ACCOUNTS_JSON` 二选一 |
+| `DSH_SERVER_PASSWORD` | 单账号本地密码，至少 12 字符 |
 | `DSH_SERVER_PUBLIC_URL` | 浏览器访问地址，默认 `http://localhost:8080` |
 | `DSH_SERVER_HOST` | 监听/端口映射地址，默认 `127.0.0.1`；局域网设为 `0.0.0.0` |
 | `DSH_SERVER_PORT` | 默认 `8080` |
@@ -98,7 +98,20 @@ node --env-file=.env dist/main.js
 | `DSH_SERVER_TURN_USERNAME` | 无法使用共享密钥的部署的静态 TURN 用户名；与 `DSH_SERVER_TURN_SECRET` 互斥 |
 | `DSH_SERVER_TURN_PASSWORD` | 静态 TURN 密码；必须与 `DSH_SERVER_TURN_USERNAME` 同时配置 |
 | `DSH_SERVER_TURN_TTL_SECONDS` | TURN credential 有效期秒数，60–3600，默认 `300`（仅对短期凭据生效） |
+| `DSH_SERVER_ACCOUNTS_JSON` | 可选，账号数组 JSON，如 `[{ "account": "owner@example.com", "password": "replace-with-a-long-random-password" }]`；替代 `DSH_SERVER_ACCOUNT` / `DSH_SERVER_PASSWORD`，不可同时配置；密码至少 12 字符 |
+| `DSH_IAM_OIDC_ISSUER` | 可选。OIDC issuer 根地址，不带尾部斜杠；三个 `DSH_IAM_OIDC_*` 齐全才启用 |
+| `DSH_IAM_OIDC_CLIENT_ID` | 可选。IAM 注册的客户端 ID，必须与手机端同名编译参数一致 |
+| `DSH_IAM_OIDC_CLIENT_SECRET` | 可选。**仅服务端保存**，绝不进 App、代码库或日志 |
 | `DSH_SERVER_ATTENTION_WEBHOOK_URL` | 可选，零明文盲唤醒 Webhook 地址；留空（默认）关闭。仅允许 `https:` 或本机回环 `http://127.0.0.1` / `http://localhost` / `http://[::1]`，禁止内嵌用户名/密码且不跟随 HTTP 重定向 |
+
+## IAM OIDC 登录
+
+三个 `DSH_IAM_OIDC_*` 变量全部非空时，`POST /api/v1/auth/iam/oidc` 才会注册；缺任意一个都返回 404。手机端只提交一次性 `code`、PKCE `codeVerifier`、`redirectUri` 与 `nonce`，由服务端用 `client_secret` 换取 `id_token` 并本地验签，取 `sub` 作为账号主键。完整配置说明与手机端编译参数见 [`.env.example`](.env.example)，企业 IAM 的端点、对接参数、实测结果与手机端待改造项见 [IAM OIDC 对接说明](../../docs/iam-oidc-integration.md)。
+
+- IAM 需把 `dshgo://auth/callback` 注册为允许的 `redirect_uri`，**逐字一致**，不能追加 query。手机端已使用系统浏览器打开授权页，并处理成功回跳 `?code=...&state=...` 与失败回跳 `?error=access_denied&state=...`（见对接说明 §8.2）。
+- 手机端必须带 `--dart-define=DSH_IAM_OIDC_ISSUER=<同一 issuer>` 与 `--dart-define=DSH_IAM_OIDC_CLIENT_ID=<同一 client id>` 构建；client id 为空时登录页直接显示「未配置」。
+- `client_secret` 只存在于服务端环境变量，任何情况下都不要下发到手机端。
+- 仅启用 OIDC 时可不配置本地口令账号；显式配置的本地账号仍可并存。多个本地账号使用 `DSH_SERVER_ACCOUNTS_JSON`，单账号可继续使用旧的 `DSH_SERVER_ACCOUNT` / `DSH_SERVER_PASSWORD`。
 
 公网使用 HTTPS 反向代理，并将 `DSH_SERVER_PUBLIC_URL` 设为实际域名；代理需支持 `/ws/v1/connect` 的 WebSocket Upgrade，空闲超时大于 75 秒。
 
@@ -144,9 +157,9 @@ DSH_SERVER_TRUSTED_PROXY_IPS=172.18.0.2,2001:db8::2
 
 暂不考虑。Server Web 的产品形态我还在调整，后续会按实际思路继续演进；当前仓库只承诺维护上面介绍的最小自部署版本。
 
-### 为什么没有多账号、完整 membership 和 Remote Web？
+### 是否包含完整 membership 和 Remote Web？
 
-这些能力本身实现门槛不高，但不同用户会有不同的场景和取舍，建议按自己的需求修改。Remote Web 稳定后，未来也可能加入当前 Server；目前没有固定时间表。
+本分支支持本地多账号及可选 IAM/OIDC 登录，但不包含完整 membership 站点、Remote Web 会话 UI 和 Admin；完整站点设计仍单独维护。
 
 ## 发布 Tag 检查
 

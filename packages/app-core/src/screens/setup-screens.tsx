@@ -20,14 +20,13 @@ import type { QrLoginStart } from '../state/store-state'
 import { SOURCE_CODE_URL } from '../lib/links'
 import { foregroundService } from '../services/foreground-service'
 import { serverSession } from '../services/server-session'
-import type { AccountMembership, OAuthProviderInfo } from '../services/api'
-import { BlurHeaderFrame, Button, Field, GroupCard, GroupRow, IconButton, Screen, SectionTitle, TopBar } from '../ui/components'
+import { iamRedirectUriFor } from '../services/login/iam-flow'
+import type { AccountMembership, IamOidcLoginConfig, OAuthProviderInfo } from '../services/api'
+import { BlurHeaderFrame, Button, Field, GroupCard, GroupRow, IconButton, KeyValue, Screen, SectionTitle, TopBar } from '../ui/components'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { transportPreferenceOptions } from '../types'
 import type { DefaultPermissionPreset, DeviceIdentity, LoginMethod } from '../types'
 import { QrCode } from '../ui/qr-code'
-import Svg, { Path } from 'react-native-svg'
-import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from '../ui/fish-logo'
 import { GithubIcon, GoogleIcon, ZhihuIcon } from '../ui/brand-icons'
 import {
   COLOR_PALETTES,
@@ -46,10 +45,14 @@ import { easingCurve, resolveMotion } from '../ui/motion'
 import { useReduceMotion } from '../ui/use-reduce-motion'
 import { SheetModal } from '../ui/sheet'
 import { strings as zhCN, type LanguagePreference } from '../locales/i18n'
+import { appProductName } from '../lib/brand'
+import { BrandMark } from '../ui/brand-mark'
 import type { BusySendMode, QuickPromptActionMode } from '../services/storage'
 
 /** Default DSH Remote Server; a build can override it via EXPO_PUBLIC_DSH_REMOTE_SERVER. */
-const defaultServerUrl = 'https://dsh.r2049.cn'
+// IAM builds ship for the company relay, which advertises the OIDC provider in
+// GET /api/v1/auth/config. Users can still switch servers from the menu.
+const defaultServerUrl = 'https://ai-relay.thchengtay.com'
 const updateUrl = 'https://github.com/liguobao/ds-harness-remote/releases/latest'
 const testFlightUrl = 'https://testflight.apple.com/join/aSkJfmUJ'
 const releaseApiUrl = 'https://api.github.com/repos/liguobao/ds-harness-remote/releases/latest'
@@ -67,6 +70,7 @@ function qrProviderFor(method: SetupLoginMethod): string | undefined {
 }
 
 function loginMethodLabel(method?: LoginMethod): string {
+  if (method === 'iam') return zhCN.setup.iam
   if (method === 'oauth') return zhCN.setup.oauth
   if (method === 'github-oauth') return zhCN.setup.githubOAuth
   if (method === 'google-oauth') return 'Google'
@@ -88,6 +92,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
   const startGithubOAuth = useAppStore(state => state.startGithubOAuth)
   const startGoogleOAuth = useAppStore(state => state.startGoogleOAuth)
   const startQQOAuth = useAppStore(state => state.startQQOAuth)
+  const startIamLogin = useAppStore(state => state.startIamLogin)
   const listLoginProviders = useAppStore(state => state.listLoginProviders)
   const listQrProviders = useAppStore(state => state.listQrProviders)
   const startQrLogin = useAppStore(state => state.startQrLogin)
@@ -110,6 +115,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
   const [loginMethod, setLoginMethod] = useState<SetupLoginMethod>(preferredLoginMethod)
   const [showQr, setShowQr] = useState(false)
   const [loginProviders, setLoginProviders] = useState<OAuthProviderInfo[]>([])
+  const [iamLogin, setIamLogin] = useState<IamOidcLoginConfig>()
   const [providersPhase, setProvidersPhase] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [providerReload, setProviderReload] = useState(0)
   const availableMethods: SetupLoginMethod[] = ([preferredLoginMethod, 'oauth', 'github-oauth', 'google-oauth', 'qq-oauth'] as const)
@@ -145,6 +151,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
     setQrLogin(undefined)
     setShowQr(false)
     setLoginProviders([])
+    setIamLogin(undefined)
     setProvidersPhase('loading')
     void listLoginProviders(serverUrl).then(result => {
       if (cancelled) return
@@ -156,9 +163,11 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
         setShowQr(false)
         setQrLogin(undefined)
         setQrPhase('idle')
+        setIamLogin(undefined)
         return
       }
       setLoginProviders(result.providers)
+      setIamLogin(result.iam)
       setProvidersPhase('ready')
       const nextMethod = ([preferredLoginMethod, 'oauth', 'github-oauth', 'google-oauth', 'qq-oauth'] as const)
         .find(method => result.providers.some(provider => provider.id === qrProviderFor(method))) ?? 'password'
@@ -174,6 +183,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
       setShowQr(false)
       setQrLogin(undefined)
       setQrPhase('idle')
+      setIamLogin(undefined)
     })
     return () => { cancelled = true }
   }, [serverUrl, providerReload, listLoginProviders, preferredLoginMethod, largeScreen])
@@ -275,6 +285,12 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
     }
   }
 
+  const signInWithIam = async () => {
+    if (serverDirty) return
+    const url = await startIamLogin(serverUrl, iamRedirectUriFor(Platform.OS))
+    if (url !== undefined) await Linking.openURL(url)
+  }
+
   const canSubmit = challenge === undefined
     ? email.trim().length > 0 && password.length > 0
     : code.trim().length > 0
@@ -360,7 +376,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
         // ref instead of being an effect dependency.
         qrCompleted.current = true
         const method = loginMethod
-        if (method === 'password') return
+        if (method === 'password' || method === 'iam') return
         const ok = await completeQrLogin(qrLogin.baseUrl, result.token, method)
         if (ok) {
           // Finish navigation even if this render's tab was switched while the
@@ -559,23 +575,16 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
     </View>
   )
 
-  const whaleWidth = largeScreen ? 168 : 128
+  const markSize = largeScreen ? 132 : 104
 
   return (
     <View style={styles.flex}>
       <BlurHeaderFrame header={<TopBar title="" onBack={onBack} action={<IconButton label={zhCN.settings.more} icon={MoreVertical} onPress={onMore} />} />}>
         <Screen fill refreshing={providersPhase === 'loading'} onRefresh={() => setProviderReload(value => value + 1)}>
           <View style={styles.hero}>
-            <Svg
-              width={whaleWidth}
-              height={(whaleWidth * FISH_LOGO_VIEWBOX.height) / FISH_LOGO_VIEWBOX.width}
-              viewBox={`0 0 ${FISH_LOGO_VIEWBOX.width} ${FISH_LOGO_VIEWBOX.height}`}
-              accessible={false}
-            >
-              <Path d={FISH_LOGO_PATH} fill={colors.ink} />
-            </Svg>
-            <View style={styles.wordmarkRow} accessible accessibilityRole="header" accessibilityLabel="DS Harness Remote">
-              <Text style={styles.wordmark}>DSH REMOTE</Text>
+            <BrandMark size={markSize} />
+            <View style={styles.wordmarkRow} accessible accessibilityRole="header" accessibilityLabel={appProductName}>
+              <Text style={styles.wordmark}>{appProductName}</Text>
             </View>
             <Text style={styles.heroLead}>{zhCN.setup.lead}</Text>
           </View>
@@ -586,6 +595,24 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
               : qrVisible
                 ? qrContent
                 : <>
+                    {providersPhase === 'ready' && iamLogin !== undefined && (
+                      <>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={zhCN.setup.iam}
+                          accessibilityState={{ disabled: controlsDisabled, busy: oauthBusy }}
+                          disabled={controlsDisabled}
+                          onPress={() => void signInWithIam()}
+                          style={({ pressed }) => [styles.providerButton, pressed && styles.providerButtonPressed, controlsDisabled && !oauthBusy && styles.providerButtonDisabled]}
+                        >
+                          <View style={styles.providerIcon}>
+                            {oauthBusy ? <ActivityIndicator size="small" color={colors.muted} /> : <ShieldCheck size={22} color={colors.ink} />}
+                          </View>
+                          <Text style={styles.providerButtonText} numberOfLines={1}>{zhCN.setup.iam}</Text>
+                        </Pressable>
+                        <Text style={styles.oauthHint}>{zhCN.setup.iamHint}</Text>
+                      </>
+                    )}
                     {providersPhase === 'ready' && oauthMethods.map(method => {
                       const preparing = oauthBusy && loginMethod === method
                       return (
@@ -1506,10 +1533,6 @@ export function HomeActionsMenu({ visible, onClose, onSettings, onAbout, onDevic
             <HomeMenuRow icon={SlidersHorizontal} label={zhCN.remoteHosts.title} onPress={onRemoteHosts} />
           )}
           {onSwitchServer !== undefined && <HomeMenuRow icon={RotateCcw} label={zhCN.setup.switchServer} onPress={onSwitchServer} />}
-          <HomeMenuRow icon={ShieldCheck} label={zhCN.settings.membership.plan} onPress={() => {
-            onClose()
-            void openMembershipPlan()
-          }} />
           <HomeMenuRow icon={Settings} label={zhCN.settings.title} onPress={onSettings} />
           <HomeMenuRow icon={Info} label={zhCN.settings.about} onPress={onAbout} />
           <HomeMenuRow
@@ -1890,7 +1913,7 @@ export function AboutScreen({ onBack }: { onBack: () => void }) {
           <View style={[styles.contentColumn, landscape && { maxWidth: contentMaxWidth }]}>
             <View style={styles.aboutHero}>
               <Image source={require('../../assets/icon.png')} style={styles.aboutLogo} resizeMode="contain" />
-              <Text style={styles.aboutProductName}>DS Harness Remote</Text>
+              <Text style={styles.aboutProductName}>{appProductName}</Text>
               <Text style={styles.aboutVersion}>{versionLabel}</Text>
             </View>
 
@@ -1968,7 +1991,7 @@ function createStyles(colors: ThemeColors) {
   contentColumn: { width: '100%', alignSelf: 'center' },
   hero: { width: '100%', maxWidth: 400, alignSelf: 'center', alignItems: 'center', paddingTop: spacing.xl, paddingHorizontal: spacing.lg },
   wordmarkRow: { alignItems: 'center', marginTop: spacing.md },
-  wordmark: { fontSize: 28, lineHeight: 34, fontWeight: '900', letterSpacing: -0.6, color: colors.ink },
+  wordmark: { fontSize: 28, lineHeight: 34, fontWeight: '900', letterSpacing: 0.4, color: colors.ink },
   wordmarkSub: { ...type.caption, color: colors.muted, letterSpacing: 2, marginTop: 2, fontWeight: '600' },
   heroLead: { ...type.small, color: colors.muted, textAlign: 'center', marginTop: spacing.xs, maxWidth: 340 },
   loginCard: { width: '100%', maxWidth: 400, alignSelf: 'center', marginTop: spacing.xxl, gap: spacing.sm, paddingHorizontal: spacing.lg },

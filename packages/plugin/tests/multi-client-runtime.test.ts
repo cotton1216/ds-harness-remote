@@ -192,9 +192,9 @@ describe('HostPluginRuntime multi-Client routing', () => {
                   : ['workspace.upload.v1', 'remote.history.compact.v1', 'remote.compaction.async.v1', 'workspace.upload.binary.v1', 'workspace.upload.lan.v1', 'workspace.git.read.v1', 'workspace.git.turn.v1', 'attention.inbox.v1'],
               )
               expect(result.workspaceTypes).toEqual(
-                scenario === 'ready'
-                  ? [{ id: 'codex', name: 'CodeX', capability: 'codex.appserver.v1', available: true }]
-                  : [],
+                scenario === 'disabled'
+                  ? []
+                  : [{ id: 'codex', name: 'CodeX', capability: 'codex.appserver.v1', available: scenario === 'ready' }],
               )
               expect(JSON.stringify(result)).not.toMatch(/private|projectPath|prompt|fileContent|toolOutput/)
               if (scenario === 'disabled') expect(factory).not.toHaveBeenCalled()
@@ -203,7 +203,9 @@ describe('HostPluginRuntime multi-Client routing', () => {
                 // The advertisement must reflect a lost upstream immediately, without cached readiness.
                 ready = false
                 const disconnected = await describe()
-                expect(disconnected.workspaceTypes).toEqual([])
+                expect(disconnected.workspaceTypes).toEqual([
+                  { id: 'codex', name: 'CodeX', capability: 'codex.appserver.v1', available: false },
+                ])
                 expect(disconnected.capabilities).not.toContain('codex.appserver.v1')
                 expect(disconnected.capabilities).not.toContain('codex.appserver.transfer.v1')
               }

@@ -772,6 +772,7 @@ const zhCN = {
   },
   status: { online: '在线', offline: '离线', disconnected: '未连接', lan: '局域网直连', relay: '服务器转发', p2p: 'P2P 直连', turn: 'TURN 转发', waiting: '连接中', running: '运行中' },
   setup: {
+    iam: '使用如意账号登录', iamHint: '将打开系统浏览器完成企业账号授权，完成后自动返回。',
     twoFactorCode: "验证码或恢复码",
     twoFactorRestart: "重新输入密码",
     or: '或', heroSignIn: '登录 DeepSeek Harness Remote', emailSignIn: '使用邮箱登录', emailSignInCollapse: '收起邮箱登录',
@@ -845,7 +846,7 @@ const zhCN = {
     summary: (total: number, online: number) => `${total} 台 · ${online} 台在线`,
     rename: '重命名', renameTitle: '修改设备名称', namePlaceholder: '输入设备名称', saveName: '保存', renameHint: '新名称将同步到设备列表',
     title: '设备', myDevices: '我的设备', lead: '选择一台设备，继续你的工作', footer: '随时继续你的工作。', favorites: '收藏夹', recent: '最近访问', openFavorite: (title: string, device: string) => `打开收藏夹中 ${device} 上的“${title}”`, openRecent: (title: string, device: string) => `打开最近访问的“${title}”（${device}）`, removeFavorite: (title: string) => `从收藏夹移除“${title}”`, emptyTitle: '还没有可用设备', emptyBody: '在电脑上安装 DSH Remote 插件并登录同一账号，设备就会出现在这里。', options: '管理设备', encrypted: '安全连接',
-    connectionInterrupted: '连接已断开', trustExplanation: '确认后，此手机会记住这台设备的安全身份。如果身份发生变化，将停止连接以保护你的数据。', trust: '信任并继续', connectReady: '连接后即可查看并继续电脑上的对话。', offlineHelp: '这台设备已离线。请确认电脑上的 DSH Remote 插件正在运行。', secureConnect: '连接设备',
+    connectionInterrupted: '连接已断开', trustExplanation: '确认后，此手机会记住这台设备的安全身份。如果身份发生变化，将停止连接以保护你的数据。', trust: '信任并继续', connectReady: '连接后即可查看并继续电脑上的对话。', offlineHelp: '这台设备已离线。请确认电脑上的「如意AI」客户端正在运行。', secureConnect: '连接设备',
     connectingTitle: '连接设备', connecting: '正在连接', connectionReady: '已就绪', retryConnection: '重新连接', cancelConnection: '取消连接', openInfo: '查看设备和连接信息',
     connectionProbeLabels: {
       lan: '探测局域网直连',
@@ -1145,7 +1146,7 @@ const zhCN = {
   runtime: {
     googleUnsupported: "当前服务不支持 Google 授权，请改用其他登录方式。",
     qqUnsupported: "当前服务不支持 QQ 授权，请改用其他登录方式。",
-    identityNotReady: '此手机尚未准备完成，请稍后重试。', zhihuUnsupported: '当前服务不支持知乎授权，请改用其他登录方式。', githubUnsupported: '当前服务不支持 GitHub 授权，请改用其他登录方式。', hostClosed: '与设备的连接已断开。', openSessionFirst: '请先打开对话，再回答这个请求。', networkUnavailable: '当前没有可用网络，恢复网络后会尝试重新连接。', connectHostFirst: '请先连接电脑端设备。', codexUnavailable: '这台设备没有启用 Codex Remote，或 Codex 当前不可用。', codexInvalidResponse: 'Codex Remote 返回了无法识别的数据。', codexTurnUnavailable: '当前 Codex 回合不属于此连接，无法从手机停止。', codexWorkspaceReadOnly: 'Codex 工作区可以新增，但重命名、排序和删除仍由电脑端 Codex 管理。', cursorUnavailable: '这台设备没有启用 Cursor Remote，或 Cursor ACP 当前不可用。', piUnavailable: '这台设备没有启用 Pi Remote，或 Pi ACP 当前不可用。', antigravityUnavailable: '这台设备没有启用 Antigravity Remote，或 Antigravity ACP 当前不可用。', opencodeUnavailable: '这台设备没有启用 OpenCode Remote，或 OpenCode ACP 当前不可用。', claudeUnavailable: '这台设备没有启用 Claude Remote，或 Claude ACP 当前不可用。',
+    identityNotReady: '此手机尚未准备完成，请稍后重试。', zhihuUnsupported: '当前服务不支持知乎授权，请改用其他登录方式。', githubUnsupported: '当前服务不支持 GitHub 授权，请改用其他登录方式。', hostClosed: '与设备的连接已断开。', openSessionFirst: '请先打开对话，再回答这个请求。', networkUnavailable: '当前没有可用网络，恢复网络后会尝试重新连接。', connectHostFirst: '请先连接电脑端设备。', codexUnavailable: '这台设备未启用 Codex，或 Codex 当前不在线。请在电脑端「如意AI」中检查 Codex 设置。', codexInvalidResponse: 'Codex Remote 返回了无法识别的数据。', codexTurnUnavailable: '当前 Codex 回合不属于此连接，无法从手机停止。', codexWorkspaceReadOnly: 'Codex 工作区可以新增，但重命名、排序和删除仍由电脑端 Codex 管理。', cursorUnavailable: '这台设备没有启用 Cursor Remote，或 Cursor ACP 当前不可用。', piUnavailable: '这台设备没有启用 Pi Remote，或 Pi ACP 当前不可用。', antigravityUnavailable: '这台设备没有启用 Antigravity Remote，或 Antigravity ACP 当前不可用。', opencodeUnavailable: '这台设备没有启用 OpenCode Remote，或 OpenCode ACP 当前不可用。', claudeUnavailable: '这台设备没有启用 Claude Remote，或 Claude ACP 当前不可用。',
     hermesUnavailable: '这台设备没有启用 Hermes Remote，或 Hermes ACP 当前不可用。', kimiUnavailable: '这台设备没有启用 Kimi Remote，或 Kimi ACP 当前不可用。', cursorTextOnly: 'Cursor Remote 当前仅支持文本消息，暂不支持图片。', piTextOnly: 'Pi Remote 当前仅支持文本消息，暂不支持图片。', hostMissingKey: '这台设备没有可用的安全密钥，请先重新确认并信任它。', unexpectedRelayDevice: '安全连接对应的设备与所选设备不一致。', secureChannelNotConnected: '安全连接尚未建立。', secureHandshakeTimedOut: '建立安全连接超时，请重试。', secureHandshakeOrder: '安全连接握手顺序无效。', secureHandshakeIncomplete: '安全连接握手未完成。', secureHandshakeFailed: '无法完成安全连接握手。',
   },
   messageActions: {
@@ -1324,10 +1325,12 @@ const zhCN = {
         : '待处理收件箱',
   },
   errors: {
+    METHOD_NOT_FOUND: '服务端暂不支持这项操作，请让管理员更新中继服务后重试。',
+    IAM_NOT_CONFIGURED: '当前服务器未开启如意账号登录，请使用其他方式登录。', IAM_LOGIN_INVALID: '登录回调无效，请重新登录。', IAM_LOGIN_DENIED: '没有获得授权，请重新登录。', IAM_LOGIN_INTERRUPTED: '登录已中断，请重新发起登录。',
     CURSOR_SESSION_OWNED: '另一台设备正在控制此会话。你仍可查看历史。若要在这里继续，请先从另一台设备断开 Host，再重新打开会话。',
     'session/writer-held': '该会话被另一端占用。请先在另一端完全退出 DeepSeek Harness，再在这里重试；仅切换会话或关闭窗口可能不会解除占用。你的消息尚未发送。',
-    ACCOUNT_AUTH_REQUIRED: '请先登录，再连接这台手机。', AUTH_INVALID: '登录状态已失效，请重新登录。', AUTH_REQUIRED: '需要重新登录才能继续。', TOKEN_EXPIRED: '登录已过期，请重新登录。', TOKEN_REUSED: '为了保护账号安全，此手机已退出登录。请重新登录。', DEVICE_NOT_FOUND: '找不到这台设备，请刷新设备列表。', DEVICE_REVOKED: '此手机已被移出当前账号，请重新登录。', DEVICE_OWNERSHIP_REQUIRED: '此手机的登录信息已失效，请重新登录。', MEMBERSHIP_REQUIRED: '你已无权访问这台设备。请确认两端登录了同一账号。', HOST_OFFLINE: '这台设备已离线。请确认 DeepSeek Harness 和 DSH Remote 插件正在运行。', DEVICE_OFFLINE: '这台设备已离线。请确认 DeepSeek Harness 和 DSH Remote 插件正在运行。', PEER_IDENTITY_MISMATCH: '这台设备的安全身份已变化。请先确认设备安全，再重新信任。', RATE_LIMITED: '操作太频繁，请稍后再试。', CONNECTION_FAILED: '无法连接这台设备。请检查网络后重试。', P2P_FAILED: '直接连接失败，正在改用服务器转发。', RELAY_UNAVAILABLE: '暂时无法通过服务器连接，请稍后重试。', TURN_UNAVAILABLE: '暂时无法建立稳定连接，正在尝试其他方式。', SECURE_CHANNEL_FAILED: '无法建立安全连接，请重试。', STREAM_TIMEOUT: '会话连接超时，请重试', RPC_TIMEOUT: '设备响应超时，请重试。', UNSUPPORTED_VERSION: 'DSH Remote 版本不兼容，请更新 App 后重试。', METHOD_NOT_ALLOWED: '当前设置不允许从手机执行此操作。', PERMISSION_NOT_PENDING: '这个请求已处理或已过期。', SESSION_NOT_FOUND: '找不到这段对话，请返回对话列表后刷新。', HARNESS_UNAVAILABLE: '这台设备上的 DeepSeek Harness 暂时不可用。请确认它正在运行。', AGENT_BUSY: 'DeepSeek Harness 正在处理其他操作，请稍后再试。', FULL_RESYNC_REQUIRED: '电脑上的对话已更新，请重新打开此对话。',
-    CODEX_UNAVAILABLE: '这台设备上的 Codex 当前不可用，请确认电脑端已启用并登录 Codex。', CODEX_TURN_OWNED: '当前 Codex 回合正由另一台设备操作，请稍后再试。', CODEX_APPROVAL_NOT_FOUND: '这个 Codex 确认请求已处理或已过期。', CODEX_PATH_NOT_ALLOWED: '这个目录不在电脑端 Codex 工作区目录中。',
+    ACCOUNT_AUTH_REQUIRED: '请先登录，再连接这台手机。', AUTH_INVALID: '登录状态已失效，请重新登录。', AUTH_REQUIRED: '需要重新登录才能继续。', TOKEN_EXPIRED: '登录已过期，请重新登录。', TOKEN_REUSED: '为了保护账号安全，此手机已退出登录。请重新登录。', DEVICE_NOT_FOUND: '找不到这台设备，请刷新设备列表。', DEVICE_REVOKED: '此手机已被移出当前账号，请重新登录。', DEVICE_OWNERSHIP_REQUIRED: '此手机的登录信息已失效，请重新登录。', MEMBERSHIP_REQUIRED: '你已无权访问这台设备。请确认两端登录了同一账号。', HOST_OFFLINE: '这台设备已离线。请确认电脑上的「如意AI」客户端正在运行。', DEVICE_OFFLINE: '这台设备已离线。请确认电脑上的「如意AI」客户端正在运行。', PEER_IDENTITY_MISMATCH: '这台设备的安全身份已变化。请先确认设备安全，再重新信任。', RATE_LIMITED: '操作太频繁，请稍后再试。', CONNECTION_FAILED: '无法连接这台设备。请检查网络后重试。', P2P_FAILED: '直接连接失败，正在改用服务器转发。', RELAY_UNAVAILABLE: '暂时无法通过服务器连接，请稍后重试。', TURN_UNAVAILABLE: '暂时无法建立稳定连接，正在尝试其他方式。', SECURE_CHANNEL_FAILED: '无法建立安全连接，请重试。', STREAM_TIMEOUT: '会话连接超时，请重试', RPC_TIMEOUT: '设备响应超时，请重试。', UNSUPPORTED_VERSION: 'DSH Remote 版本不兼容，请更新 App 后重试。', METHOD_NOT_ALLOWED: '当前设置不允许从手机执行此操作。', PERMISSION_NOT_PENDING: '这个请求已处理或已过期。', SESSION_NOT_FOUND: '找不到这段对话，请返回对话列表后刷新。', HARNESS_UNAVAILABLE: '这台设备上的如意AI会话暂时不可用。请确认电脑端「如意AI」客户端正在运行。', AGENT_BUSY: 'DeepSeek Harness 正在处理其他操作，请稍后再试。', FULL_RESYNC_REQUIRED: '电脑上的对话已更新，请重新打开此对话。',
+    CODEX_UNAVAILABLE: '这台设备上的 Codex 未启用或已离线。请在电脑端「如意AI」中开启 Codex，并确认 Codex 进程保持运行。', CODEX_TURN_OWNED: '当前 Codex 回合正由另一台设备操作，请稍后再试。', CODEX_APPROVAL_NOT_FOUND: '这个 Codex 确认请求已处理或已过期。', CODEX_PATH_NOT_ALLOWED: '这个目录不在电脑端 Codex 工作区目录中。',
     OPENCODE_HISTORY_TOO_LARGE: '这段 OpenCode 对话历史超出远程传输上限。请在电脑端查看完整记录，或新建对话继续。',
     OPENCODE_HISTORY_BUSY: '正在读取另一段 OpenCode 对话历史，请稍候再试。',
     OPENCODE_UPSTREAM_ERROR: 'OpenCode 服务处理请求时出错，请检查电脑端 OpenCode 状态与登录配置后重试。',

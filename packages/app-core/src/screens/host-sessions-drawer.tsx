@@ -31,6 +31,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronsUpDown,
+  Clock,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -39,6 +40,7 @@ import {
   Monitor,
   Plus,
   MoreVertical,
+  Puzzle,
   Search,
   Server,
   Settings,
@@ -46,14 +48,15 @@ import {
   Star,
   X,
 } from 'lucide-react-native'
+import { appProductName, botProductName } from '../lib/brand'
+import { BrandMark } from '../ui/brand-mark'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAppStore } from '../state/store'
-import { selectCustomAcpBackends, selectKnownMember } from '../state/store-state'
+import { selectCustomAcpBackends } from '../state/store-state'
 import { dispatchSessionCatalogCommand } from '../state/session-catalog-commands'
 import { isKnownBotSessionId, useBotTeamStore } from '../state/bot-store'
 import type { AgentBackend, RemoteSession, WorkspaceView } from '../types'
 import { strings } from '../locales/i18n'
-import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from '../ui/fish-logo'
 import { ErrorBanner, GroupCard, GroupRow, IconButton, SectionTitle } from '../ui/components'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { continuousRadius, elevationStyle, tabularNumsStyle } from '../ui/platform-style'
@@ -90,9 +93,10 @@ import {
 import { clampDrawerTranslate, shouldConfirmSwipeLeftClose, shouldStartSwipeLeftToClose } from '../lib/gesture-swipe-rules'
 import { createStoreGate, shouldAllowDrawerClose, useStoreGateSelector, type StoreGate } from '../lib/gated-store'
 import { buildTreeSections, applyManualOrder, reorderSessionIds } from '../lib/workspace-tree'
+import { resolveSessionWorkspaceIds } from '../lib/workspace-sessions'
 import { isDrawerHostHidden } from './bot/popover-menu'
 import { BotModalsGate, BotSidebarSection, useBotTeamLoad } from './bot-sidebar-section'
-import { HomeActionsMenu, openMembershipPlan } from './setup-screens'
+import { HomeActionsMenu } from './setup-screens'
 import { createModalActionQueue } from './chat/modal-action-queue'
 import { usePickerListMaxHeight } from './chat/modal'
 import { SessionContextMenuModal } from './session-context-menu-modal'
@@ -464,6 +468,7 @@ const HarnessPickerModal = memo(function HarnessPickerModal({
   backend,
   backends,
   customAcpBackends,
+  codexConfigured,
   colors,
   styles,
   onClose,
@@ -474,6 +479,8 @@ const HarnessPickerModal = memo(function HarnessPickerModal({
   backend: AgentBackend
   backends: AgentBackend[]
   customAcpBackends: readonly string[]
+  /** Codex is configured on the Host but its App Server is not available. */
+  codexConfigured: boolean
   colors: ThemeColors
   styles: DrawerStyles
   onClose: () => void
@@ -510,6 +517,11 @@ const HarnessPickerModal = memo(function HarnessPickerModal({
           )
         })}
       </GroupCard>
+      {codexConfigured && !backends.includes('codex') ? (
+        <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 18, paddingHorizontal: 16, paddingTop: 10 }}>
+          {strings.runtime.codexUnavailable}
+        </Text>
+      ) : null}
     </ScrollView>
     </SheetModal>
   )
@@ -574,13 +586,13 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
 }: HostSessionsDrawerBodyProps) {
   const language = useStoreGateSelector(useAppStore, state => state.language, gate)
   const deviceId = useStoreGateSelector(useAppStore, state => state.selectedDevice?.deviceId, gate)
-  const membershipLinkHidden = useStoreGateSelector(useAppStore, state => !!state.membershipLinkHiddenUntil || selectKnownMember(state), gate)
   const deviceName = useStoreGateSelector(useAppStore, state => state.selectedDevice?.name, gate)
   const platform = useStoreGateSelector(useAppStore, state => state.selectedDevice?.platform, gate)
   const connectionPhase = useStoreGateSelector(useAppStore, state => state.connection.phase, gate)
   const sessions = useStoreGateSelector(useAppStore, state => state.sessions, gate)
   const recentIds = useStoreGateSelector(useAppStore, state => state.currentWorkSessionIds, gate)
   const codexAvailable = useStoreGateSelector(useAppStore, state => state.codexAvailable, gate)
+  const codexConfigured = useStoreGateSelector(useAppStore, state => state.codexConfigured, gate)
   const cursorAvailable = useStoreGateSelector(useAppStore, state => state.cursorAvailable, gate)
   const antigravityAvailable = useStoreGateSelector(useAppStore, state => state.antigravityAvailable, gate)
   const piAvailable = useStoreGateSelector(useAppStore, state => state.piAvailable, gate)
@@ -1174,35 +1186,21 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       backendWorkspaces.length > 0 ? backendWorkspaces : [{ workspaceId: 'default', title: 'Default', path: '', sessionIds: [] }]
 
     if (groupBy === 'workspace') {
-      const workspaceIdsBySession = new Map<string, string[]>()
-      for (const w of backendWorkspaces) {
-        const seenInWorkspace = new Set<string>()
-        for (const sid of w.sessionIds) {
-          if (seenInWorkspace.has(sid)) continue
-          seenInWorkspace.add(sid)
-          let owners = workspaceIdsBySession.get(sid)
-          if (owners === undefined) {
-            owners = []
-            workspaceIdsBySession.set(sid, owners)
-          }
-          owners.push(w.workspaceId)
-        }
-      }
       const sessionsByWorkspace = new Map<string, RemoteSession[]>()
       const unassignedSessions: RemoteSession[] = []
       for (const s of filteredSessions) {
-        const owners = workspaceIdsBySession.get(s.sessionId)
-        if (owners === undefined || owners.length === 0) {
+        const owners = resolveSessionWorkspaceIds(s, wsList)
+        if (owners.length === 0) {
           unassignedSessions.push(s)
-        } else {
-          for (const wsId of owners) {
-            let bucket = sessionsByWorkspace.get(wsId)
-            if (bucket === undefined) {
-              bucket = []
-              sessionsByWorkspace.set(wsId, bucket)
-            }
-            bucket.push(s)
+          continue
+        }
+        for (const wsId of owners) {
+          let bucket = sessionsByWorkspace.get(wsId)
+          if (bucket === undefined) {
+            bucket = []
+            sessionsByWorkspace.set(wsId, bucket)
           }
+          bucket.push(s)
         }
       }
       return [...recentSections, ...wsList.map(ws => {
@@ -1225,7 +1223,22 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           depth: 0,
           workspaceId: ws.workspaceId,
         }
-      })]
+      }), ...(backendWorkspaces.length > 0 && unassignedSessions.length > 0
+        ? [(() => {
+            const groupId = `unassigned:${backend}`
+            const partitioned = partitionPinned(unassignedSessions)
+            const isExpanded = expandedWorkspaces[groupId] ?? false
+            const limit = visibleCounts[groupId] ?? SESSION_PAGE_SIZE
+            return {
+              id: groupId,
+              title: strings.comfort.other,
+              total: partitioned.length,
+              expanded: isExpanded,
+              data: isExpanded ? partitioned.slice(0, limit) : [],
+              depth: 0,
+            }
+          })()]
+        : [])]
     }
 
     // groupBy === 'workspace-tree'
@@ -1242,6 +1255,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       partitionPinned,
       pageSize: SESSION_PAGE_SIZE,
       defaultExpanded: false,
+      unassignedTitle: strings.comfort.other,
     })
 
     return [...recentSections, ...treeSections]
@@ -1888,7 +1902,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         <View style={styles.brandGroup}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`DS Harness Remote · ${strings.settings.about}`}
+            accessibilityLabel={`${appProductName} · ${strings.settings.about}`}
             disabled={onOpenAbout === undefined}
             onPress={() => {
               Keyboard.dismiss()
@@ -1897,27 +1911,9 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
             hitSlop={{ top: 6, left: 6, right: 6 }}
             style={({ pressed }) => [styles.brandLeft, pressed && styles.pressedFade]}
           >
-            <Svg
-              width={22}
-              height={(22 * FISH_LOGO_VIEWBOX.height) / FISH_LOGO_VIEWBOX.width}
-              viewBox={`0 0 ${FISH_LOGO_VIEWBOX.width} ${FISH_LOGO_VIEWBOX.height}`}
-              accessible={false}
-            >
-              <Path d={FISH_LOGO_PATH} fill={colors.ink} />
-            </Svg>
-            <Text style={styles.brandTitle} numberOfLines={1}>DS Harness Remote</Text>
+            <BrandMark size={26} />
+            <Text style={styles.brandTitle} numberOfLines={1}>{appProductName}</Text>
           </Pressable>
-          {!membershipLinkHidden && <>
-            <Pressable accessibilityRole="link" onPress={() => void openMembershipPlan()}
-              style={({ pressed }) => [styles.membershipLink, pressed && styles.pressedFade]}>
-              <Text numberOfLines={1} style={styles.membershipText}>{strings.settings.membership.plan}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={strings.settings.membership.hideLink}
-              onPress={() => void useAppStore.getState().hideMembershipLink().catch(() => setGroupStorageError(strings.comfort.cacheSaveFailed))}
-              style={({ pressed }) => [styles.dismissMembership, pressed && styles.pressedFade]}>
-              <X size={13} color={colors.muted} />
-            </Pressable>
-          </>}
         </View>
         <View style={styles.brandRight}>
           {onOpenSettings !== undefined && (
@@ -1956,7 +1952,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         />
       )}
 
-      {/* 顶部模式切换底线页签：智能体 / DS-Bot */}
+      {/* 顶部模式切换底线页签：智能体 / Bot（品牌名见 lib/brand） */}
       <View
         style={styles.modeSwitcherWrap}
         onLayout={event => setModeTrackWidth(event.nativeEvent.layout.width)}
@@ -1998,7 +1994,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         <Pressable
           accessibilityRole="tab"
           accessibilityState={{ selected: drawerMode === 'bot' }}
-          accessibilityLabel="DS-Bot"
+          accessibilityLabel={botProductName}
           onPress={() => handleSwitchMode('bot')}
           style={({ pressed }) => [
             styles.modeSwitcherTab,
@@ -2007,7 +2003,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         >
           <Bot size={15} color={drawerMode === 'bot' ? colors.ink : colors.muted} strokeWidth={2} />
           <Text style={[styles.modeSwitcherText, drawerMode === 'bot' && styles.modeSwitcherTextActive]}>
-            DS-Bot
+            {botProductName}
           </Text>
         </Pressable>
       </View>
@@ -2019,6 +2015,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           searchQuery={botSearchQuery}
           onSearchChange={setBotSearchQuery}
           showSearch={showBotSearch}
+          onOpenHostSwitcher={onOpenHostSwitcher}
           onSelectBot={id => {
             saveHostMode(hostScope, 'bot')
             onBotModeChange?.(true)
@@ -2039,24 +2036,48 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         />
       ) : (
         <>
-          {/* Workspaces 标题栏与平台筛选、工具栏 */}
+          {/* 智能体导航卡片：智能体平台 / 插件 / 自动化任务 */}
+          <View style={styles.navGroupWrap}>
+            <GroupCard>
+              <GroupRow
+                first
+                icon={Bot}
+                label={strings.sessions.agentPlatform}
+                value={harnessDisplayName(backend)}
+                accessibilityLabel={`${strings.sessions.agentPlatform} · ${harnessDisplayName(backend)}`}
+                onPress={() => {
+                  setHarnessPickerEverOpened(true)
+                  setHarnessPickerOpen(true)
+                }}
+              />
+              {onOpenPlugins !== undefined && (
+                <GroupRow
+                  icon={Puzzle}
+                  label={strings.plugins.nav}
+                  accessibilityLabel={strings.plugins.nav}
+                  onPress={onOpenPlugins}
+                />
+              )}
+              <GroupRow
+                icon={Clock}
+                label={strings.automation.nav}
+                accessibilityLabel={strings.automation.nav}
+                onPress={() => {
+                  if (onOpenAutomationTasks === undefined) {
+                    Alert.alert(strings.automation.title, strings.automation.empty)
+                    return
+                  }
+                  onOpenAutomationTasks()
+                }}
+              />
+            </GroupCard>
+          </View>
+
+          {/* Workspaces 标题栏与工具栏 */}
           <View ref={toolbarRef} style={styles.workspacesToolbarArea} collapsable={false}>
             <View style={styles.workspacesToolbar}>
               <View style={styles.workspacesTitleGroup}>
                 <Text style={styles.workspacesTitle} numberOfLines={1}>{strings.sessions.workspaces}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${strings.sessions.agentPlatform} · ${harnessDisplayName(backend)}`}
-                  hitSlop={6}
-                  onPress={() => {
-                    setHarnessPickerEverOpened(true)
-                    setHarnessPickerOpen(true)
-                  }}
-                  style={({ pressed }) => [styles.platformChip, pressed && styles.pressedFade]}
-                >
-                  <Text style={styles.platformChipText} numberOfLines={1}>{harnessDisplayName(backend)}</Text>
-                  <ChevronDown size={13} color={colors.muted} strokeWidth={2.1} />
-                </Pressable>
               </View>
               <View style={styles.toolbarActions}>
                 <Pressable
@@ -2358,6 +2379,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           backend={backend}
           backends={backends}
           customAcpBackends={customAcpBackends}
+          codexConfigured={codexConfigured}
           colors={colors}
           styles={styles}
           onClose={() => setHarnessPickerOpen(false)}
@@ -3027,9 +3049,6 @@ const createStyles = (colors: ThemeColors) =>
       paddingBottom: spacing.md,
     },
     brandGroup: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0, marginRight: spacing.sm },
-    membershipLink: { maxWidth: '45%', minHeight: 36, justifyContent: 'center' },
-    dismissMembership: { width: 32, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
-    membershipText: { ...type.smallStrong, color: colors.primary },
     brandLeft: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0, marginRight: spacing.sm, gap: 8 },
     brandTitle: { ...type.heading, fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, flexShrink: 1 },
     brandRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
@@ -3087,6 +3106,12 @@ const createStyles = (colors: ThemeColors) =>
       gap: 2,
     },
 
+    navGroupWrap: {
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.xs,
+    },
+
     workspacesToolbarArea: { position: 'relative' },
     workspacesToolbar: {
       flexDirection: 'row',
@@ -3106,24 +3131,6 @@ const createStyles = (colors: ThemeColors) =>
       marginRight: spacing.xs,
     },
     workspacesTitle: { ...type.small, fontSize: 14.5, color: colors.muted, flexShrink: 0 },
-    platformChip: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 3,
-      height: 28,
-      paddingHorizontal: 10,
-      borderRadius: radius.pill,
-      backgroundColor: colors.surfaceStrong,
-      flexShrink: 1,
-      minWidth: 0,
-    },
-    platformChipText: {
-      ...type.caption,
-      fontSize: 12.5,
-      fontWeight: '600',
-      color: colors.ink,
-      flexShrink: 1,
-    },
     toolbarActions: { flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 },
 
     searchContainer: {
@@ -3146,12 +3153,13 @@ const createStyles = (colors: ThemeColors) =>
     hostFooterBar: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.xs,
+      gap: spacing.sm,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.separator,
       backgroundColor: 'transparent',
       paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.lg + spacing.xs,
     },
     hostFooterLeft: {
       flexDirection: 'row',
@@ -3163,8 +3171,8 @@ const createStyles = (colors: ThemeColors) =>
       overflow: 'hidden',
     },
     hostFooterIcon: {
-      width: 36,
-      height: 36,
+      width: 46,
+      height: 46,
       alignItems: 'center',
       justifyContent: 'center',
       borderRightWidth: StyleSheet.hairlineWidth,
@@ -3173,7 +3181,7 @@ const createStyles = (colors: ThemeColors) =>
     hostFooterInfo: {
       flex: 1,
       minWidth: 0,
-      minHeight: 36,
+      minHeight: 46,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
@@ -3185,8 +3193,8 @@ const createStyles = (colors: ThemeColors) =>
     hostFooterDot: { width: 6, height: 6, borderRadius: 3 },
     hostFooterStatusText: { ...type.caption, fontSize: 12, color: colors.muted },
     footerSettingsBtn: {
-      width: 36,
-      height: 36,
+      width: 44,
+      height: 44,
       borderRadius: radius.pill,
       alignItems: 'center',
       justifyContent: 'center',

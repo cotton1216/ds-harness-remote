@@ -359,6 +359,7 @@ vi.mock('react-native', () => {
   })
   return {
     ActivityIndicator: 'ActivityIndicator',
+    Image: 'Image',
     Animated: {
       Value: MockAnimatedValue,
       View: 'Animated.View',
@@ -409,6 +410,7 @@ vi.mock('lucide-react-native', () => ({
   ChevronLeft: 'ChevronLeft',
   ChevronRight: 'ChevronRight',
   ChevronsUpDown: 'ChevronsUpDown',
+  Clock: 'Clock',
   CircleCheck: 'CircleCheck',
   Folder: 'Folder',
   FolderOpen: 'FolderOpen',
@@ -418,6 +420,7 @@ vi.mock('lucide-react-native', () => ({
   Monitor: 'Monitor',
   MoreVertical: 'MoreVertical',
   Plus: 'Plus',
+  Puzzle: 'Puzzle',
   RefreshCw: 'RefreshCw',
   Search: 'Search',
   Server: 'Server',

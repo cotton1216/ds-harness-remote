@@ -112,9 +112,12 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
       const refresh = ++refreshGeneration
       const metadataVersion = catalogMutationVersion(connection, backend)
       const mutation = mutationGeneration
-      const busyAction = get().busyAction
+      // busyAction 不能用做过期判据：连接后自动打开上一次会话会把 busyAction 置为
+      // `session:<id>`，导致目录刷新在 refreshBackends 之后整段被判过期，工作区
+      // 与会话列表永远拉不下来（Android 端默认工作区空白的根因）。真正的目录写入
+      // 冲突已由 mutationGeneration 与 catalogMutationVersion 覆盖。
       const current = () => scope.current() && refresh === refreshGeneration
-        && mutation === mutationGeneration && get().busyAction === busyAction
+        && mutation === mutationGeneration
       set({ workspaceCatalog: { backend, loading: true } })
       try {
         await connection.refreshBackends()
@@ -188,7 +191,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
           return {
             hostWorkspaceGit: connection.hasWorkspaceGit?.() ?? false,
             hostWorkspaceGitTurns: connection.hasWorkspaceGitTurns?.() ?? false,
-            codexAvailable: connection.hasCodex(),
+            codexAvailable: connection.hasCodex(), codexConfigured: connection.hasCodexConfigured?.() ?? false,
             cursorAvailable: connection.hasCursor(),
             antigravityAvailable: connection.hasAntigravity(),
             piAvailable: connection.hasPi(),

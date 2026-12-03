@@ -1,14 +1,14 @@
 {
   "expo": {
-    "name": "DSH Remote",
+    "name": "DSH Remote IAM",
     "slug": "dsh-remote",
-    "scheme": "dshremote",
+    "scheme": ["dshremote", "ruyiapp"],
     "version": "0.6.9",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "android": {
-      "package": "io.github.liguobao.dshremote",
+      "package": "io.github.liguobao.dshremote.iamsso",
       "versionCode": 77,
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
@@ -21,13 +21,14 @@
         "android.permission.SYSTEM_ALERT_WINDOW"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#111C32",
+        "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/android-icon-foreground-adaptive.png"
       },
       "predictiveBackGestureEnabled": false
     },
     "plugins": [
       "./plugins/with-remote-foreground-service",
+      "./plugins/with-app-name",
       "./plugins/with-markdown-link-font",
       "expo-file-system",
       [
@@ -53,8 +54,7 @@
         "expo-build-properties",
         {
           "android": {
-            "minSdkVersion": 26,
-            "usesCleartextTraffic": true
+            "minSdkVersion": 26
           }
         }
       ],

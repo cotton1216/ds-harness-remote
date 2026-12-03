@@ -59,7 +59,8 @@ describe('Host plugin route carrier', () => {
       await expect(bridge.call({ route: 'api/bot', body: { endpoint: 'state' } }))
         .resolves.toEqual({ status: 404, json: 'not found' })
       expect(fetch).toHaveBeenCalledOnce()
-      expect(readPort).not.toHaveBeenCalled()
+      // 404 时按新特性会探测本地端口；readPort 返回 undefined 时不发起 HTTP 请求。
+      expect(readPort).toHaveBeenCalledOnce()
     } finally {
       await ctx.fiber.dispose()
     }

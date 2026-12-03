@@ -8,8 +8,7 @@ const {
   withMainApplication,
 } = require('@expo/config-plugins')
 
-const PACKAGE = 'io.github.liguobao.dshremote'
-const JAVA_PATH = PACKAGE.replaceAll('.', path.sep)
+const DEFAULT_PACKAGE = 'io.github.liguobao.dshremote'
 const SOURCE_DIR = path.join(__dirname, 'remote-foreground-service')
 
 const stringLocales = {
@@ -183,7 +182,7 @@ function withRemoteForegroundService(config) {
       ['VIVO_ATOMIC_SCENE', process.env.DSH_VIVO_ATOMIC_SCENE],
       ['HUAWEI_LIVE_EVENT', process.env.DSH_HUAWEI_LIVE_EVENT],
     ]) {
-      const key = `${PACKAGE}.${name}`
+      const key = `${config.android?.package ?? DEFAULT_PACKAGE}.${name}`
       if (value?.trim()) manifestTools.addMetaDataItemToMainApplication(application, key, value.trim())
       else manifestTools.removeMetaDataItemFromMainApplication(application, key)
     }
@@ -351,12 +350,31 @@ function withRemoteForegroundService(config) {
   })
 
   return withDangerousMod(config, ['android', async config => {
-    const destination = path.join(config.modRequest.platformProjectRoot, 'app', 'src', 'main', 'java', JAVA_PATH)
+    // Follow the configured applicationId so parallel installs under a different
+    // package name keep resolving R / MainActivity from their own namespace.
+    const applicationId = config.android?.package ?? DEFAULT_PACKAGE
+    const destination = path.join(
+      config.modRequest.platformProjectRoot,
+      'app',
+      'src',
+      'main',
+      'java',
+      applicationId.replaceAll('.', path.sep),
+    )
     fs.mkdirSync(destination, { recursive: true })
     for (const file of fs.readdirSync(SOURCE_DIR)) {
       const srcFile = path.join(SOURCE_DIR, file)
       if (fs.statSync(srcFile).isFile()) {
-        fs.copyFileSync(srcFile, path.join(destination, file))
+        const target = path.join(destination, file)
+        if (file.endsWith('.kt')) {
+          fs.writeFileSync(
+            target,
+            fs.readFileSync(srcFile, 'utf8').replace(`package ${DEFAULT_PACKAGE}`, `package ${applicationId}`),
+            'utf8',
+          )
+        } else {
+          fs.copyFileSync(srcFile, target)
+        }
       }
     }
 

@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Animated, Easing, StyleSheet, View } from 'react-native'
 import Svg, { Path, Rect } from 'react-native-svg'
 import { Check, Lock, X } from 'lucide-react-native'
-import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from '../ui/fish-logo'
+import { BrandMark } from '../ui/brand-mark'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { useReduceMotion } from '../ui/use-reduce-motion'
@@ -12,13 +12,12 @@ const LAPTOP_WIDTH = 72
 const LAPTOP_HEIGHT = 50
 // Screen opening inside the laptop line art (in LAPTOP_* units).
 const SCREEN = { x: 12, y: 5, width: 48, height: 32 }
-const WHALE_WIDTH = 26
-const WHALE_HEIGHT = (WHALE_WIDTH * FISH_LOGO_VIEWBOX.height) / FISH_LOGO_VIEWBOX.width
+const MARK_SIZE = 26
 const LAPTOP_LEFT = (TILE - LAPTOP_WIDTH) / 2
 const LAPTOP_TOP = (TILE - LAPTOP_HEIGHT) / 2 + 2
 
 /**
- * The remote computer as a quiet line-art laptop with the DeepSeek whale on
+ * The remote computer as a quiet line-art laptop with the brand mark on
  * its screen. A single soft halo breathes while connecting; a small lock
  * marks the secure stage and a check confirms the computer once ready.
  */
@@ -66,7 +65,6 @@ export function ConnectionHero({ secured, ready, failed }: {
   }, [done, ready])
 
   const line = failed ? colors.danger : colors.ink
-  const whale = failed ? colors.subtle : colors.primary
 
   return (
     <View style={styles.stage} accessible={false} importantForAccessibility="no-hide-descendants">
@@ -86,13 +84,9 @@ export function ConnectionHero({ secured, ready, failed }: {
           <Animated.View style={{
             transform: [
               { translateY: bob.interpolate({ inputRange: [0, 1], outputRange: [1.5, -1.5] }) },
-              // The brand mark faces left; mirror it to face into the screen.
-              { scaleX: -1 },
             ],
           }}>
-            <Svg width={WHALE_WIDTH} height={WHALE_HEIGHT} viewBox={`0 0 ${FISH_LOGO_VIEWBOX.width} ${FISH_LOGO_VIEWBOX.height}`}>
-              <Path d={FISH_LOGO_PATH} fill={whale} />
-            </Svg>
+            <BrandMark size={MARK_SIZE} />
           </Animated.View>
         </View>
       </View>

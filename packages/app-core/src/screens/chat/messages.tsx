@@ -39,8 +39,8 @@ import type {
   ToolActivity,
   ToolDisplayDetail,
 } from '../../types'
+import { BrandMark } from '../../ui/brand-mark'
 import { Button, IconButton } from '../../ui/components'
-import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from '../../ui/fish-logo'
 import { NativeMarkdown, parseMarkdownBlocks, useWorkspaceFilePress } from '../../ui/markdown'
 import { parseMessageQuotes, QuoteMarkIcon, QuotePreview } from '../../ui/quote-preview'
 import { PresentedFileGroup, type PresentedFileItem } from '../../ui/file-card'
@@ -1468,9 +1468,7 @@ export function ReplyStatusBanner({ label, stopping }: { label: string; stopping
       accessibilityLiveRegion="polite"
       style={styles.replyStatus}
     >
-      <Svg width={15} height={15} viewBox={`0 0 ${FISH_LOGO_VIEWBOX.width} ${FISH_LOGO_VIEWBOX.height}`} accessible={false}>
-        <Path d={FISH_LOGO_PATH} fill={colors.accent} />
-      </Svg>
+      <BrandMark size={16} />
       <Text style={styles.replyStatusText}>{label}</Text>
       {!stopping && <ReplyStatusDots />}
     </View>
@@ -1482,13 +1480,7 @@ export function WelcomeMessage({ policyHint }: { policyHint?: string } = {}) {
   const styles = useThemedStyles(createStyles)
   return (
     <View style={styles.welcome}>
-      <Svg
-        width={64}
-        height={(64 * FISH_LOGO_VIEWBOX.height) / FISH_LOGO_VIEWBOX.width}
-        viewBox={`0 0 ${FISH_LOGO_VIEWBOX.width} ${FISH_LOGO_VIEWBOX.height}`}
-      >
-        <Path d={FISH_LOGO_PATH} fill={colors.ink} />
-      </Svg>
+      <BrandMark size={56} />
       <View style={styles.welcomeRow}>
         <Text style={styles.welcomeSlogan}>{zhCN.chat.welcomeSlogan}</Text>
         <View style={styles.welcomeBadge}>

@@ -1,7 +1,7 @@
 import type { AgentAcpFrameData } from '@dsh-remote/protocol'
 import type { HandoffPacket } from '../lib/handoff-context'
 import type { AppLanguage, LanguagePreference } from '../locales/i18n'
-import type { AccountMembership, OAuthProviderInfo, OAuthQrPollResult, OAuthQrSession } from '../services/api'
+import type { AccountMembership, IamOidcLoginConfig, OAuthProviderInfo, OAuthQrPollResult, OAuthQrSession } from '../services/api'
 import type {
   AgentBackend,
   AgentPresetOption,
@@ -16,6 +16,7 @@ import type {
   HostDescriptor,
   ModelSelection,
   MuxStreamFrame,
+  PendingLoginMethod,
   PromptImage,
   RedirectLoginMethod,
   RemoteDevice,
@@ -45,6 +46,12 @@ type AuthPhase = 'idle' | 'authenticating' | 'complete' | 'error'
 export interface QrProviderList {
   baseUrl: string
   providers: OAuthProviderInfo[]
+}
+
+/** Sign-in page catalogue: OAuth providers plus the relay's IAM OIDC entry. */
+export interface LoginProviderCatalog extends QrProviderList {
+  /** Present when the relay advertises IAM OIDC sign-in (`/api/v1/auth/config`). */
+  iam?: IamOidcLoginConfig
 }
 
 /** A QR sign-in session bound to the Server and provider that created it. */
@@ -88,6 +95,7 @@ export interface AppState {
   hostWorkspaceGit: boolean
   hostWorkspaceGitTurns: boolean
   codexAvailable: boolean
+  codexConfigured: boolean
   cursorAvailable: boolean
   antigravityAvailable: boolean
   piAvailable: boolean
@@ -148,7 +156,7 @@ export interface AppState {
   busySendMode: BusySendMode
   defaultPermissionPreset: DefaultPermissionPreset
   pendingOAuthBaseUrl?: string
-  pendingOAuthLoginMethod?: RedirectLoginMethod
+  pendingOAuthLoginMethod?: PendingLoginMethod
   scheduleTasks: ScheduleCatalogEntry[]
   scheduleLoading: boolean
   scheduleError?: string
@@ -183,7 +191,9 @@ export interface AppState {
   startGoogleOAuth(input: string): Promise<string | undefined>
   startQQOAuth(input: string): Promise<string | undefined>
   completeOAuth(token: string): Promise<boolean>
-  listLoginProviders(input: string): Promise<QrProviderList | undefined>
+  startIamLogin(input: string, redirectUri?: string): Promise<string | undefined>
+  completeIamLogin(callbackUrl: string): Promise<boolean>
+  listLoginProviders(input: string): Promise<LoginProviderCatalog | undefined>
   listQrProviders(input: string): Promise<QrProviderList | undefined>
   startQrLogin(input: string, providerId: string): Promise<QrLoginStart | undefined>
   pollQrLogin(baseUrl: string, qrId: string): Promise<OAuthQrPollResult | undefined>
@@ -273,7 +283,7 @@ export function selectCustomAcpBackends(state: Pick<AppState, 'customAcpBackends
 }
 
 export function initialData(): Pick<AppState,
-  'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'hostWorkspaceGitTurns' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
+  'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'codexAvailable' | 'codexConfigured' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' | 'hostWorkspaceGitTurns' |
   'favoriteWorkspaces' | 'recentWorkspaces' | 'archivedSessionIds' | 'pinnedSessionIds' | 'sessions' | 'selectedSession' | 'codexReadySessionId' | 'currentWorkSessionIds' | 'messages' | 'sessionModels' | 'modelSelecting' | 'permissionSelecting' | 'agentPresetOptions' | 'agentPresetLoading' | 'agentPresetSelecting' | 'agentTeamToggling' |
   'acpReadOnlySessionId' | 'historyHasMore' | 'historyTurnIncomplete' | 'historyLoadingOlder' | 'oldestLoadedSeq' | 'transportPreference' | 'authPhase' | 'refreshing' | 'busyAction' | 'error' |
   'connectionProbeOrder' | 'connectionNetworkDetails' | 'reauthRequired' | 'feedbackBySession' | 'commandResult' | 'sessionLifecycles' | 'sessionProjectionSeqs'> {
@@ -290,6 +300,7 @@ export function initialData(): Pick<AppState,
     hostWorkspaceGit: false,
     hostWorkspaceGitTurns: false,
     codexAvailable: false,
+    codexConfigured: false,
     cursorAvailable: false,
     antigravityAvailable: false,
     piAvailable: false,

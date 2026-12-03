@@ -71,6 +71,8 @@ export interface ServerHostDevice {
 export interface AuthorizedPeerDevice extends ServerHostDevice {
   role: 'host' | 'client'
   identityKey: string
+  /** 访客设备：只被允许连接 guest.hostDeviceId，且只能在 guest.scope 内使用。 */
+  guest?: { hostDeviceId: string; scope: string[]; expiresAt: number }
 }
 
 export interface DshWebRequest {
@@ -245,6 +247,26 @@ export class HostServerApi {
     } finally {
       await this.clearAuthorization()
     }
+  }
+
+  /**
+   * Mint a one-time pairing code for another device (QR pairing).
+   *
+   * Uses this device's access token: an already-authorized device may pull one
+   * more device into the same account, which is what the mobile scan flow needs
+   * (the Host has no account session at all).
+   */
+  async createPairingCode(): Promise<{ code: string; expiresAt: number }> {
+    const body = await this.request<{ code?: unknown; expiresAt?: unknown }>(
+      '/api/v1/account/registration-codes',
+      { method: 'POST', body: '{}' },
+    )
+    const code = body?.code
+    const expiresAt = body?.expiresAt
+    if (typeof code !== 'string' || code.length === 0 || typeof expiresAt !== 'number') {
+      throw new ServerApiError('INVALID_MESSAGE', 'The Server returned an invalid pairing code.', false)
+    }
+    return { code, expiresAt }
   }
 
   async authorizeWithAccount(
@@ -429,6 +451,82 @@ export class HostServerApi {
       authorizationMethod: 'host_registration_code',
     })
     return { method: 'host_registration_code' }
+  }
+
+  /**
+   * 向调用方已信任的 Server 交换 IAM 账号会话，再注册 Host。
+   * IAM 与会话令牌只留在请求内存。
+   *
+   * 服务端吊销设备是**永久**的：`DELETE /account/devices/{id}` 之后同一 deviceId 再注册一律 403
+   * `DEVICE_REVOKED`。IAM 登录是用户的显式重新授权动作，所以这里和账号密码、OAuth 登录保持同一口径：
+   * 同 Server、同设备身份的旧凭据允许被这次授权覆盖（旧凭据已被吊销时这就是唯一出路）；
+   * 命中吊销且调用方提供 `recoverIdentity` 时轮换本机身份后重试一次。其它身份或其它 Server 的凭据
+   * 仍然要求显式迁移，不能在这里被悄悄覆盖。
+   */
+  async authorizeWithIamToken(
+    identity: HostIdentity,
+    accessToken: string,
+    signal?: AbortSignal,
+    recoverIdentity?: (reset: AuthorizationReset) => Promise<HostIdentity>,
+  ): Promise<DeviceAuthorization> {
+    if (this.role !== 'host') {
+      throw new ServerApiError('METHOD_NOT_ALLOWED', 'IAM Host registration requires a Host device.', false)
+    }
+    this.bindIdentity(identity)
+    const epoch = this.credentialsEpoch
+    // 登录会话只在内存里复用：第一次尝试成功后才可能因吊销走到第二次身份。
+    let session: ReturnType<typeof validateWebLogin> | undefined
+    const attempt = async (candidate: HostIdentity, attemptEpoch: number): Promise<DeviceAuthorization> => {
+      return await this.withRefreshLock(async () => {
+        this.lifetime.signal.throwIfAborted()
+        signal?.throwIfAborted()
+        this.assertCredentialsEpoch(attemptEpoch)
+        if (await this.store.hasCredentials()) {
+          // 同身份旧凭据 = 重新授权，允许覆盖；load() 只在本 Server + 本 deviceId 下返回记录。
+          const existing = await this.store.load(this.baseUrl, candidate.deviceId)
+          if (existing === undefined) {
+            throw new ServerApiError('AUTHORIZATION_EXISTS', 'Existing device credentials require explicit account migration.', false)
+          }
+        }
+        const generation = await this.store.authorizationGeneration()
+        session ??= validateWebLogin(await this.publicRequest<unknown>('/api/v1/auth/iam', {
+          method: 'POST',
+          body: JSON.stringify({ token: accessToken }),
+          signal,
+        }))
+        if (session.expiresAt <= Date.now()) {
+          throw new ServerApiError('INVALID_MESSAGE', 'The Server returned an expired account session.', false)
+        }
+        const tokens = validateTokens(await this.publicRequest<unknown>('/api/v1/devices/register', {
+          method: 'POST',
+          body: JSON.stringify({ v: 1, device: this.deviceDescriptor(candidate) }),
+          signal,
+        }, session.token))
+        this.lifetime.signal.throwIfAborted()
+        signal?.throwIfAborted()
+        await this.store.requireGeneration(generation)
+        await this.store.requireIdentity(candidate.deviceId)
+        this.assertCredentialsEpoch(attemptEpoch)
+        await this.saveEnrollmentWhileLocked(attemptEpoch, {
+          serverUrl: this.baseUrl,
+          deviceId: candidate.deviceId,
+          authorizationMethod: 'account',
+          account: session.account,
+          ...tokens,
+        })
+        return { method: 'account' as const, account: session.account, expiresAt: session.expiresAt, isAdmin: session.isAdmin }
+      })
+    }
+    try {
+      return await attempt(identity, epoch)
+    } catch (error) {
+      // 吊销是永久的，IAM 登录是用户的显式重新授权动作：轮换本机身份后重试一次。
+      // 轮换必须在锁外：IdentityStore.reset 自己要在这份凭据队列锁上排队。
+      if (!(error instanceof ServerApiError) || error.code !== 'DEVICE_REVOKED' || recoverIdentity === undefined) throw error
+      const generation = await this.store.authorizationGeneration()
+      const replacement = await this.recoverRevokedIdentity(recoverIdentity, epoch, generation)
+      return await attempt(replacement.identity, replacement.epoch)
+    }
   }
 
   async authorizeOwnedRole(
@@ -813,6 +911,7 @@ export class HostServerApi {
       signal.throwIfAborted()
       const response = await this.fetchImplementation(`${baseUrl}${path}`, {
         ...init,
+        redirect: 'manual',
         signal,
         headers: {
           Accept: 'application/json',
@@ -821,6 +920,9 @@ export class HostServerApi {
           ...init.headers,
         },
       })
+      if (response.status >= 300 && response.status < 400) {
+        throw new ServerApiError('CONNECTION_FAILED', 'Server redirects are not allowed.', false, response.status)
+      }
       const body = await parseBody(response)
       signal.throwIfAborted()
       if (!response.ok) {
@@ -843,6 +945,7 @@ export class HostServerApi {
       return body as TResult
     } catch (error) {
       if (this.lifetime.signal.aborted) throw this.lifetime.signal.reason
+      if (init.signal?.aborted === true) throw new ServerApiError('CONNECTION_CLOSED', 'The request was cancelled.', false)
       if (error instanceof ServerApiError) throw error
       throw new ServerApiError('CONNECTION_FAILED', 'Server request failed.', true, undefined, undefined, controller.signal.aborted ? 'timeout' : 'network_error')
     } finally {
@@ -1014,7 +1117,18 @@ function parseAuthorizedPeer(value: unknown): AuthorizedPeerDevice {
     membershipId: item.membershipId,
     ...(typeof item.online === 'boolean' ? { online: item.online } : {}),
     ...(typeof item.lastSeenAt === 'number' && Number.isSafeInteger(item.lastSeenAt) ? { lastSeenAt: item.lastSeenAt } : {}),
+    ...(parseGuestGrant(item.guest) === undefined ? {} : { guest: parseGuestGrant(item.guest) }),
   }
+}
+
+function parseGuestGrant(value: unknown): AuthorizedPeerDevice['guest'] | undefined {
+  if (value === undefined) return undefined
+  const item = requireRecord(value, 'guest grant')
+  if (typeof item.hostDeviceId !== 'string' || item.hostDeviceId.length === 0
+    || !Array.isArray(item.scope) || typeof item.expiresAt !== 'number' || !Number.isSafeInteger(item.expiresAt)) {
+    throw new ServerApiError('INVALID_MESSAGE', 'The Server returned invalid guest grant data.', false)
+  }
+  return { hostDeviceId: item.hostDeviceId, scope: item.scope.filter((entry): entry is string => typeof entry === 'string'), expiresAt: item.expiresAt }
 }
 
 function parseIceServer(value: unknown): RtcIceServer {

@@ -78,6 +78,9 @@ type RelayAssignment = Pick<ConnectIncomingPayload, 'relayEndpoint' | 'relayTick
 export type WebSocketFactory = (url: string) => WebSocketLike
 
 interface PendingTunnel {
+  /** 访客连接的授权范围；账号成员不带该字段。 */
+  grantScope?: string[]
+  guestExpiresAt?: number
   memberUploadExpiresAt?: number
   recoveryTicket?: string
   relayRecoveryTicket?: string
@@ -737,6 +740,24 @@ export class HostServerConnection {
       return
     }
     if (this.socket !== sourceSocket) return
+    if (payload.authorization === 'guest') {
+      // 访客只对本机有效，scope 必须与中继下发的一致，且授权不能过期。
+      const grant = descriptor.guest
+      if (grant === undefined || grant.hostDeviceId !== this.identity.deviceId
+        || grant.expiresAt <= Date.now()
+        || payload.grantScope!.some(scope => !grant.scope.includes(scope))) {
+        this.sendControl('connect.rejected', { connectionId: payload.connectionId })
+        this.logger.warn('connection rejected by guest grant', {
+          clientDeviceId: shortId(payload.clientDeviceId),
+          reason: grant === undefined ? 'missing-grant' : grant.expiresAt <= Date.now() ? 'expired' : 'scope-mismatch',
+        })
+        return
+      }
+    } else if (descriptor.guest !== undefined) {
+      // 账号通道不得冒用访客身份，访客只能走 guest 授权。
+      this.sendControl('connect.rejected', { connectionId: payload.connectionId })
+      return
+    }
     if (descriptor.role !== 'client' || descriptor.deviceId !== payload.clientDeviceId
       || descriptor.identityKey !== payload.clientIdentityKey) {
       this.sendControl('connect.rejected', { connectionId: payload.connectionId })
@@ -789,6 +810,9 @@ export class HostServerConnection {
       prologue: createNoisePrologue(payload.connectionId, this.identity.deviceId, peer.deviceId),
     })
     const tunnel: PendingTunnel = {
+      ...(payload.authorization === 'guest'
+        ? { grantScope: descriptor.guest!.scope, guestExpiresAt: descriptor.guest!.expiresAt }
+        : {}),
       memberUploadExpiresAt: payload.memberUploadExpiresAt,
       recoveryTicket: this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY) ? payload.recoveryTicket : undefined,
       relayRecoveryTicket: this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY) ? payload.relayRecoveryTicket : undefined,
@@ -1627,6 +1651,8 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
   readonly security
   readonly peerDeviceId: string
   readonly peerIdentityKey: string
+  /** 访客连接的可用域白名单；账号成员为 undefined。 */
+  get grantScope(): string[] | undefined { return this.tunnel.grantScope }
   mode: 'LAN' | 'P2P' | 'TURN' | 'Relay'
   readonly createTransportUpgradeHost?: AuthenticatedPeerChannel['createTransportUpgradeHost']
   private transmitSequenced?: (counter: number, ciphertext: Uint8Array) => Promise<void>
@@ -1901,7 +1927,9 @@ function requireHelloAck(value: unknown): HelloAckPayload {
 function requireConnectIncoming(value: unknown): ConnectIncomingPayload {
   const payload = requireObject(value)
   if (typeof payload.connectionId !== 'string' || typeof payload.clientDeviceId !== 'string'
-    || typeof payload.clientIdentityKey !== 'string' || payload.authorization !== 'account'
+    || typeof payload.clientIdentityKey !== 'string'
+    || (payload.authorization !== 'account' && payload.authorization !== 'guest')
+    || (payload.authorization === 'guest' && (!Array.isArray(payload.grantScope) || payload.grantScope.length === 0))
     || !Array.isArray(payload.preferredTransports)) {
     throw new ControlConnectionError('INVALID_MESSAGE', 'connect.incoming payload is invalid.')
   }

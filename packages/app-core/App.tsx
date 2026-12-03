@@ -14,12 +14,13 @@ import { ChatAppearanceScreen } from './src/screens/chat-appearance-screen'
 import { ConnectionScreen, DeviceDetailScreen } from './src/screens/device-screens'
 import { HostSwitcherSheet } from './src/screens/host-switcher-sheet'
 import { RemoteHostsScreen } from './src/screens/remote-hosts-screen'
-import { AboutScreen, DiagnosticsScreen, HomeActionsMenu, ServerSetupScreen, SettingsScreen, openMembershipPlan, useStartupUpdateCheck } from './src/screens/setup-screens'
+import { AboutScreen, DiagnosticsScreen, HomeActionsMenu, ServerSetupScreen, SettingsScreen, useStartupUpdateCheck } from './src/screens/setup-screens'
 import { stopConnectionRecovery, useAppStore } from './src/state/store'
 import { useAttentionStore } from './src/state/attention-store'
 import { useBotTeamStore } from './src/state/bot-store'
 import { ForegroundConnectionRecovery } from './src/services/connection-recovery'
 import { AttentionDeepLinkBuffer, type ParsedAttentionDeepLink } from './src/lib/attention-deeplink'
+import { isIamCallbackUrl } from './src/services/login/iam-flow'
 import { resolveStartupAutoConnect } from './src/lib/auto-connect'
 import type { AttentionItem, AttentionMode } from '@dsh-remote/protocol'
 import {
@@ -574,6 +575,31 @@ function AppNavigator() {
     return () => subscription.remove()
   }, [])
 
+  // IAM SSO deep link: ruyiapp://auth/ruyiapk/callback (Android) or
+  // ruyiappios://auth/ruyiapk/callback (iOS) resumes the enterprise sign-in
+  // attempt started from the server setup screen. The channel validates state
+  // and exchanges the code; this effect only routes.
+  useEffect(() => {
+    const completeIamLogin = useAppStore.getState().completeIamLogin
+    const handledIamUrl = { current: undefined as string | undefined }
+    const isIamCallback = isIamCallbackUrl
+    const handleIamUrl = (url: string) => {
+      if (!isIamCallback(url)) return
+      // Android may deliver the same link twice (event + initial URL).
+      if (handledIamUrl.current === url) return
+      handledIamUrl.current = url
+      void completeIamLogin(url).then(ok => {
+        if (ok) {
+          autoRestored.current = false
+          reset({ name: 'chat' })
+        }
+      })
+    }
+    const subscription = Linking.addEventListener('url', event => handleIamUrl(event.url))
+    void Linking.getInitialURL().then(url => { if (url !== null) handleIamUrl(url) })
+    return () => subscription.remove()
+  }, [])
+
   useEffect(() => {
     if (bootPhase !== 'ready' || didChooseInitialRoute.current) return
     didChooseInitialRoute.current = true
@@ -811,7 +837,6 @@ function AppNavigator() {
             device={entryDevice}
             onBack={pop}
             onConnect={() => replace({ name: 'connecting', deviceId: entryDevice.deviceId })}
-            onOpenMembershipPlan={openMembershipPlan}
             onWorkspaces={goHomeChat}
           />
         )

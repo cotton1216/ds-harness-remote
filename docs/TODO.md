@@ -14,27 +14,17 @@
 
 ## Host、安装与兼容
 
-- [ ] 核定旧 Harness 的维护期限，维护 peer range、开发基线与实际运行组合；不再按退役 alpha/rc 版本重复列待验收任务。
-- [ ] 当前 Desktop 的侧栏、插件更新页、设置、Remote Header、限时问答/补答与 Mods 回归；带路径前缀代理下验证 SSE 恢复。
-- [ ] 检查 headless / 自定义 profile 缺少 `$events` 时的 Desktop 提示与降级。独立 TUI 包已有服务装配与启动校验；真实审批、全部命令及其他 TUI 版本组合仍需覆盖。
-- [ ] 核查 Harness 新增界面语言的 Remote 文案与 `locale/*.json` 元信息。
-- [ ] 真实 npm 安装下验证本机/远程允许的第三方插件更新、失败回滚及断网后的状态恢复；拥有当前 Remote 的组合包仍不得经远程替换。
-- [ ] 验证 Linux 干净 x64/arm64 安装的 runtime 引导、一次性注册、systemd 启动/重启/自启与客户端在线状态。检查 installer helper 直接 import 时官方 peer 的解析，不以模拟 systemctl 代替实装。
-- [ ] Windows Host 双实例、异常退出锁恢复、身份迁移与权限错误；锁支持范围仍限[接入指南](plugin-integration.md)。
-- [ ] 完善账号过期、`DEVICE_OWNERSHIP_REQUIRED` 和 legacy owner 的显式恢复体验。
-- [ ] 跨平台验证 native picker 的只读目录兜底、symlink、权限错误与大目录截断。
-- [ ] Attention Inbox 在 0-client 后台态下观察 Harness 瞬时 `$events` 审批与 DS-Bot 事件（需官方网关提供不注册 `interactions: 'answer'` 的被动订阅能力，当前仅 CodeX、ACP 与 Harness `session/control` 问答支持 0-client 后台观察）。
-
-## 网络与恢复
-
-- [ ] 真实网络切换、休眠/唤醒、代理、高延迟和长连接矩阵；覆盖 direct 超时、Relay fallback、心跳/RTT 与错误分类，确认 Prompt/审批/终端输入不重放。
-- [ ] 当前 Desktop 官方 stream 与 history baseline 在重连后恢复，覆盖退出、Host 切换、迟到请求与多窗口交错。
-- [ ] WebRTC / 独立 Relay 控制租约恢复的目标平台矩阵，包含 Server 重启、单端恢复、租约到期、撤销和替换。详见[控制面恢复设计](design/control-recovery.md)。
-- [ ] Android 后台/息屏 1、5、15 分钟及 Doze/OEM 省电下的链路状态；验证前台通知与唤醒锁释放。部分小米系统会冻结进程、禁用 wake lock 并销毁 TCP；通知存在或唤醒重连成功不能视为息屏持续联网。
-- [ ] 提供脱敏诊断导出和真实设备长期性能基线。
-
-## Android 与界面
-
+- [x] Android 客户端接入 IAM OIDC（PKCE S256）、`ruyiapp://auth/ruyiapk/callback` 深链、`io.github.liguobao.dshremote.iamsso` 新包名并行安装；typecheck、559 条测试、签名 APK 构建与真机安装通过。
+- [x] 真机点「使用如意账号登录」可调起 Chrome 到 IAM 授权端点（参数与回调正确）。
+- [x] IAM `dsh-remote-mobile` 的 `redirect_uri` 追加 `ruyiapp://auth/ruyiapk/callback`（2026-12-01 已实施，原 7 条保留，authorize 由 400 变 302；备份 `/root/iam-backup/…20261201.json`）。
+- [x] 中继升级到 `dsh-relay-multi:0.9.3-iam` 并配置 `DSH_IAM_OIDC_REDIRECT_URIS`，`/healthz` 200、`ruyiapp` 与 `dshgo` 探针均 401（已进入换票），真机可进 SSO 登录页。
+- [x] 两项白名单到位后完成真机端到端：账号登录 → 深链回跳 → 设备注册，最终截图见 `images/android-iam-sso/06-after-login.png`、`07-devices-refresh.png`。
+- [x] iOS 客户端接入 IAM OIDC：`ruyiappios://auth/ruyiapk/callback`、`io.github.liguobao.dshremote.iamsso` 并存 bundle id、`keychain-access-groups` entitlement；app-core 平台化与 1017 条测试、`ios check`、模拟器构建启动通过。
+- [x] IAM 与中继白名单各追加 `ruyiappios` 回调（2026-12-01，原值保留；authorize 302、中继三探针 401）。
+- [ ] iOS 真机端到端补验：账号登录 → `ruyiappios` 深链回跳 → 设备注册（当前真机未连接，模拟器无 GUI 无法脚本点击）。
+- [ ] Xcode Cloud 为新 bundle id 建立 App Store Connect 记录与 workflow。
+- [ ] iOS 与原 App 共用 `dshremote` scheme，QQ/知乎扫码回调并存时可能争用，评估是否拆分专属 scheme。
+- [ ] Android 端补「设备授权码（配对码）」登录入口，以连接只用配对码的如意客户端 Host。
 - [ ] 离线草稿（#7 / 上游 #409）：断网编辑、后台/杀进程恢复、重连后手动发送一次及离线发送无副作用；Bot 草稿不落盘的差异保留在使用说明。
 - [ ] 大字体、TalkBack、IME/硬件键盘、短窗口、平板/分屏的连续导航和 Sheet 动效；覆盖 reduced motion。
 - [ ] Mermaid（#255）的流式源码、长会话回收、性能/内存、横屏和离线抓包；可移植渲染产物与 #186 契约另行设计。

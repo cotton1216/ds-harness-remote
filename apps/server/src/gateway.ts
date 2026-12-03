@@ -43,7 +43,7 @@ export interface GatewayOptions extends GatewayTimingOptions {
 type ConnectionState = 'awaiting_hello' | 'authenticated' | 'closing' | 'closed'
 
 type Peer = { ws: WebSocket; id: string; role: 'host' | 'client'; capabilities: string[]; version: string; lastPong: number; pendingNonces: string[]; evictedTombstoneUntil?: number }
-type Link = { id: string; host: string; client: string; stage: 'pending' | 'accepted' | 'handshake' | 'ready'; created: number; counters: Map<string, number>; preferredTransports: TransportName[]; iceCandidates: number }
+type Link = { id: string; host: string; client: string; stage: 'pending' | 'accepted' | 'handshake' | 'ready'; created: number; counters: Map<string, number>; preferredTransports: TransportName[]; iceCandidates: number; authorization?: 'account' | 'guest'; grantScope?: string[] }
 type DroppedLink = { host: string; client: string; expiresAt: number; droppedFrames: number }
 type HostAttentionState = { digest?: AttentionDigest; lastRevision: number; tokens: number; lastRefillAt: number }
 
@@ -289,13 +289,27 @@ export class Gateway {
     if (peer.ws.bufferedAmount > 4 * MAX_RELAY_FRAME_BYTES) { this.disconnect(peer.id, 'SLOW_CONSUMER'); return }
     peer.ws.send(JSON.stringify(frame))
   }
-  private drop(link: Link, code: string): void {
+  private drop(link: Link, code: string, retryable = true): void {
     this.links.delete(link.id)
     this.recordDroppedLink(link)
     for (const id of [link.host, link.client]) {
       const p = this.peers.get(id)
-      if (p && (p.role === 'client' || modernHost(p.version))) this.send(p, createControlFrame('error', { code, message: code, connectionId: link.id, retryable: true }))
+      if (p && (p.role === 'client' || modernHost(p.version))) this.send(p, createControlFrame('error', { code, message: code, connectionId: link.id, retryable }))
     }
+  }
+  /**
+   * 管理台解除指定 Host↔Client 配对时，同时拆掉这两台设备之间的活动链路。
+   * 只断这一条逻辑连接，不关闭两台设备各自的 WebSocket。
+   */
+  dropPairing(hostId: string, clientId: string, code = 'PAIRING_REVOKED'): number {
+    let dropped = 0
+    for (const link of this.links.values()) {
+      if (link.host === hostId && link.client === clientId) {
+        this.drop(link, code, false)
+        dropped += 1
+      }
+    }
+    return dropped
   }
   disconnect(id: string, code: string): void {
     const peer = this.peers.get(id)
@@ -328,10 +342,10 @@ export class Gateway {
     if (link === undefined) return false
     if (link.host !== deviceId && link.client !== deviceId) return false
     if (link.stage === 'pending') return false
-    if (link.stage === 'ready' && !link.preferredTransports.some(transport => transport !== 'relay')) {
-      return false
-    }
+    if (link.stage === 'ready' && !link.preferredTransports.some(transport => transport !== 'relay')) return false
+    const owner = this.store.get(deviceId).accountId
     return this.peers.has(link.host) && this.peers.has(link.client)
+      && this.store.owns(link.host, owner) && this.store.owns(link.client, owner)
   }
   attentionDigest(deviceId: string): AttentionDigest | undefined {
     if (!this.peers.has(deviceId)) return undefined
@@ -464,6 +478,8 @@ export class Gateway {
           // Re-assert the state: if the deadline fired while credentials were
           // checked, the timeout wins and none of the side effects below run.
           if (state !== 'awaiting_hello') return
+          // 持久化成功后才替换在线连接；失败仅关闭当前未认证 socket。
+          this.store.touch(device.deviceId, p.clientVersion, p.harnessVersion)
           state = 'authenticated'
           clearDeadline()
           this.disconnect(device.deviceId, 'CONNECTION_REPLACED')
@@ -472,7 +488,6 @@ export class Gateway {
           // while no TURN deployment is configured.
           peer = { ws, id: device.deviceId, role: device.role, capabilities: this.negotiatedCapabilities(p.capabilities), version: p.clientVersion ?? device.clientVersion, lastPong: Date.now(), pendingNonces: [] }
           this.peers.set(peer.id, peer)
-          this.store.touch(peer.id, p.clientVersion, p.harnessVersion)
           this.logger.info('ws_hello_authenticated', {
             deviceId: safeText(peer.id),
             role: peer.role,
@@ -567,6 +582,17 @@ export class Gateway {
         })
         this.disconnect(candidateHost.id, 'CONNECTION_FAILED')
       }
+      const accountId = this.store.get(peer.id).accountId
+      // 访客只允许连接签发它的那台 host；账号成员维持同账号校验。
+      const guestOf = this.store.guestOf(peer.id)
+      if (guestOf !== undefined) {
+        if (guestOf !== request.hostDeviceId || !this.store.guestMayLink(peer.id, request.hostDeviceId)) throw new ApiError('MEMBERSHIP_REQUIRED')
+      } else if (!this.store.owns(request.hostDeviceId, accountId)) throw new ApiError('MEMBERSHIP_REQUIRED')
+      // 管理台封禁优先于账号/访客授权：直接回不可重试错误，不创建 pending link。
+      if (this.store.isPairingBlocked(request.hostDeviceId, peer.id)) {
+        this.send(peer, createControlFrame('error', { code: 'PAIRING_BLOCKED', message: 'This client is blocked by the host administrator.', retryable: false }))
+        return
+      }
       const host = this.peers.get(request.hostDeviceId)
       if (!host || host.role !== 'host') { this.send(peer, createControlFrame('error', { code: 'HOST_OFFLINE', message: 'Host is offline.', retryable: true })); return }
       this.store.get(host.id)
@@ -588,13 +614,17 @@ export class Gateway {
         counters: new Map(),
         preferredTransports,
         iceCandidates: 0,
+        ...(guestOf === undefined
+          ? {}
+          : { authorization: 'guest' as const, grantScope: this.store.guestScope(peer.id) }),
       }
       this.links.set(link.id, link)
       this.send(host, createControlFrame('connect.incoming', {
         connectionId: link.id,
         clientDeviceId: peer.id,
         clientIdentityKey: this.store.get(peer.id).descriptor.identityKey,
-        authorization: 'account',
+        authorization: link.authorization ?? 'account',
+        ...(link.grantScope === undefined ? {} : { grantScope: link.grantScope }),
         preferredTransports: link.preferredTransports,
       }))
       return
@@ -608,6 +638,11 @@ export class Gateway {
     if (!link || (peer.id !== link.host && peer.id !== link.client)) throw new ApiError('CONNECTION_NOT_FOUND')
     const otherId = peer.id === link.host ? link.client : link.host
     const other = this.peers.get(otherId)
+    const accountId = this.store.get(peer.id).accountId
+    const guestOf = this.store.guestOf(peer.id)
+    if (guestOf !== undefined) {
+      if (guestOf !== link.host) throw new ApiError('MEMBERSHIP_REQUIRED')
+    } else if (!this.store.owns(link.host, accountId) || !this.store.owns(link.client, accountId)) throw new ApiError('MEMBERSHIP_REQUIRED')
     this.store.get(otherId)
     if (!other) throw new ApiError('CONNECTION_FAILED')
     if (frame.type === 'connect.accepted' || frame.type === 'connect.rejected') {
@@ -632,8 +667,11 @@ export class Gateway {
     if (frame.type === 'secure.handshake') {
       const step = (frame.payload as SecureHandshakePayload).step
       if (step === 1 && peer.id === link.client && link.stage === 'accepted') link.stage = 'handshake'
-      else if (step === 2 && peer.id === link.host && link.stage === 'handshake') link.stage = 'ready'
-      else throw new ApiError('INVALID_MESSAGE')
+      else if (step === 2 && peer.id === link.host && link.stage === 'handshake') {
+        link.stage = 'ready'
+        // 加密握手完成才算真正配对成功；Host 拒绝或握手失败不写入关系。
+        try { this.store.recordPairing(link.host, link.client, link.authorization ?? 'account') } catch (error) { this.logger.warn('pairing_record_failed', { host: link.host, client: link.client, error: error instanceof Error ? error.message : String(error) }) }
+      } else throw new ApiError('INVALID_MESSAGE')
     } else if (frame.type === 'relay') {
       const counter = (frame.payload as RelayPayload).counter
       if (link.stage !== 'ready' || counter <= (link.counters.get(peer.id) ?? -1)) throw new ApiError('INVALID_MESSAGE')

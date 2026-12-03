@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import * as Clipboard from 'expo-clipboard'
-import { Check, Copy, Download, FileText } from 'lucide-react-native'
+import { Check, ChevronDown, ChevronUp, Copy, Download, FileText } from 'lucide-react-native'
 import { StyleSheet, Text, View, Pressable } from 'react-native'
 import { strings as s } from '../../locales/i18n'
 import { text, type BotObject } from '../../services/bot-catalog'
@@ -100,6 +100,7 @@ export function BotReplies({ rows, botOf, mentions, adminId, onDownloadPresented
               </View>}
               <View style={reply.kind === 'user' ? undefined : localStyles.memberBubble}>
                 {texts.map((body, index) => (body ? <MentionBody key={index} body={body} mentions={mentions} /> : null))}
+                {reply.kind !== 'user' && text(reply.reasoning) !== '' && <MemberReasoning body={text(reply.reasoning)} />}
                 {Array.isArray(reply.presented) && reply.presented.length > 0 && (
                   <View style={localStyles.presentedList}>
                     {(reply.presented as unknown[]).map((rawFile, fileIdx) => {
@@ -148,8 +149,32 @@ export function BotReplies({ rows, botOf, mentions, adminId, onDownloadPresented
  * A member's line, with each `@Name` drawn like the web chat: the mentioned member's
  * character followed by their name, inline with the sentence.
  */
-function MentionBody({ body, mentions }: { body: string; mentions?: BotMentionContext }) {
+/**
+ * Reasoning one member showed for its own answer. Remote group chat reads the
+ * member's hidden Session through the Host bridge, so without a disclosure here
+ * the thinking is fetched but never visible.
+ */
+function MemberReasoning({ body }: { body: string }) {
+  const [expanded, setExpanded] = useState(false)
+  const { colors } = useTheme()
   const styles = useThemedStyles(createBotStyles)
+  const localStyles = useThemedStyles(createReplyStyles)
+  return <View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded }}
+      accessibilityLabel={expanded ? s.chat.reasoningCollapse : s.chat.reasoningExpand}
+      onPress={() => setExpanded(value => !value)}
+      style={localStyles.reasoningHeader}
+    >
+      <Text style={[styles.muted, localStyles.reasoningLabel]}>{s.chat.reasoning}</Text>
+      {expanded ? <ChevronUp size={15} color={colors.muted} /> : <ChevronDown size={15} color={colors.muted} />}
+    </Pressable>
+    {expanded && <View style={localStyles.reasoningBody}><Text selectable style={[styles.muted, localStyles.reasoningText]}>{body}</Text></View>}
+  </View>
+}
+
+function MentionBody({ body, mentions }: { body: string; mentions?: BotMentionContext }) {  const styles = useThemedStyles(createBotStyles)
   const localStyles = useThemedStyles(createReplyStyles)
   const spans = mentions ? botMentionSpans(body, mentions.bots, mentions.selfId) : []
   if (mentions === undefined || spans.length === 0) return <NativeMarkdown text={body} />
@@ -202,6 +227,10 @@ const createReplyStyles = (colors: ThemeColors) =>
     },
     userRow: { alignItems: 'flex-end' },
     footerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.xs },
+    reasoningHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, alignSelf: 'flex-start', paddingVertical: 2 },
+    reasoningLabel: { fontSize: 12, fontWeight: '600' },
+    reasoningBody: { marginTop: 2, paddingLeft: spacing.sm, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.border },
+    reasoningText: { fontSize: 12, lineHeight: 18 },
     headerRow: {
       flexDirection: 'row',
       alignItems: 'center',

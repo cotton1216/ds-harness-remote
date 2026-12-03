@@ -1,6 +1,18 @@
 export { loginFlow, LoginFlow } from './login-flow'
 export { githubOAuthLoginChannel, googleOAuthLoginChannel, qqOAuthLoginChannel, oauthLoginChannel } from './oauth-channel'
 export { passwordLoginChannel, type PasswordLoginInput } from './password-channel'
+export { IamLoginChannel, IamLoginError } from './iam-channel'
+export {
+  IAM_REDIRECT_URI,
+  IAM_REDIRECT_URI_IOS,
+  base64UrlEncode,
+  buildAuthorizeUrl,
+  createIamAttempt,
+  iamRedirectUriFor,
+  isIamCallbackUrl,
+  parseIamCallback,
+} from './iam-flow'
+export type { IamAttempt, IamAuthorizeConfig, IamCallbackParams, IamCrypto } from './iam-flow'
 export type {
   ImmediateLoginChannel,
   LoginChannelContext,

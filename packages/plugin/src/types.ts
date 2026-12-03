@@ -14,6 +14,8 @@ export interface AuthenticatedPeerChannel {
   readonly memberRelayUpload?: boolean
   readonly peerDeviceId: string
   readonly peerIdentityKey: string
+  /** 访客连接被授予的域白名单；账号成员为 undefined。 */
+  readonly grantScope?: string[]
   readonly sameLinkIpv6Endpoints?: (pair?: SameLinkIpv6Pair) => Promise<string[]>
   readonly lanWebAddress?: (pair?: SameLinkIpv6Pair) => Promise<string | undefined>
   readonly mode?: 'LAN' | 'P2P' | 'TURN' | 'Relay'

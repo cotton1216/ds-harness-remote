@@ -86,6 +86,11 @@ export class ServerCredentialStore {
     return withQueueLock(`${this.path}.refresh-lock`, operation)
   }
 
+  /** 检查任意已有设备凭据，自动注册不得覆盖不同 Server 或身份的记录。 */
+  async hasCredentials(): Promise<boolean> {
+    return exists(this.path)
+  }
+
   async pairingHostOnly(): Promise<boolean> {
     const policy = await readPrivateJson(join(dirname(this.path), 'pairing-host-only.json'))
     if (policy === undefined) return false

@@ -755,9 +755,14 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
   const visible = useMemo(() => {
     const hiddenTurns = new Set(Array.isArray(hidden) ? hidden.map(String) : [])
     return messages.filter(item => !(item.kind === 'message' && item.usageOnly === true)
+      // A group's timeline is its shared transcript, not the Session that anchors it:
+      // that anchor only carries one member's own turns, so showing it duplicates the
+      // user lines and silently drops every other member. Rows come from room-progress
+      // (live rounds) and room-chat (older pages) instead.
+      && !(room !== undefined && item.kind === 'message')
       && (item.kind === 'approval' || item.kind === 'question'
         || !(item.turn !== undefined && hiddenTurns.has(item.turn))))
-  }, [messages, hidden])
+  }, [messages, hidden, room])
   const hostId = useAppStore(store => store.selectedDevice?.deviceId)
   const previousSectionsRef = useRef<readonly ChatSection[]>([])
   useEffect(() => { previousSectionsRef.current = [] }, [session.sessionId])
@@ -875,6 +880,14 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
 
     return sectionRows
   })
+  // Keep the view pinned to the newest row while the reader is already at the
+  // bottom: a member reply, a system line or the user's own send grows the list
+  // while the footer is polling, and nothing else moves the offset.
+  const latestRowKey = rows.at(-1)?.key ?? ''
+  useEffect(() => {
+    if (!ready || !atEnd.current) return
+    followEnd()
+  }, [ready, rows.length, latestRowKey])
   const onApproval: Parameters<typeof ChatItemView>[0]['onApproval'] = async (...args) => {
     if (disabled) return
     await respondApproval(...args)

@@ -1,6 +1,6 @@
 import { strings } from '../locales/i18n'
 import type { AgentBackend, RemoteSession, WorkspaceView } from '../types'
-import { getVisibleWorkspaceSessions } from './workspace-sessions'
+import { resolveSessionWorkspaceIds } from './workspace-sessions'
 
 export function sessionBackend(session: RemoteSession): AgentBackend { return session.backend ?? 'harness' }
 
@@ -22,12 +22,25 @@ export function backendGroups(input: {
   const sessions = known.filter(s => sessionBackend(s) === input.backend && !archived.has(s.sessionId))
   const order = (a: RemoteSession, b: RemoteSession) => b.updatedAt - a.updatedAt || a.sessionId.localeCompare(b.sessionId)
   const workspaces = input.workspaces.filter(w => (w.backend ?? 'harness') === input.backend)
+  const sessionsByWorkspace = new Map<string, RemoteSession[]>()
+  const unassigned: RemoteSession[] = []
+  for (const session of sessions) {
+    const owners = resolveSessionWorkspaceIds(session, workspaces)
+    if (owners.length === 0) {
+      unassigned.push(session)
+      continue
+    }
+    for (const workspaceId of owners) {
+      const bucket = sessionsByWorkspace.get(workspaceId) ?? []
+      bucket.push(session)
+      sessionsByWorkspace.set(workspaceId, bucket)
+    }
+  }
   const groups = workspaces.map(w => ({
     key: `workspace:${input.backend}:${w.workspaceId}`, title: w.title, backend: input.backend,
-    sessions: getVisibleWorkspaceSessions(w, sessions, input.archived).sort(order),
+    sessions: (sessionsByWorkspace.get(w.workspaceId) ?? []).sort(order),
   })).filter(g => g.sessions.length > 0)
-  const assigned = new Set(workspaces.flatMap(w => w.sessionIds))
-  const unassigned = sessions.filter(s => !assigned.has(s.sessionId)).sort(order)
+  unassigned.sort(order)
   if (unassigned.length) groups.push({key: `unassigned:${input.backend}`, title: strings.comfort.other, backend: input.backend, sessions: unassigned})
   const recentOrder = new Map(input.recent.map((id, index) => [id, index]))
   const recent = sessions.filter(s => recentOrder.has(s.sessionId))

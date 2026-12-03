@@ -2278,7 +2278,7 @@ var require_websocket = __commonJS({
     var http2 = __require("http");
     var net2 = __require("net");
     var tls3 = __require("tls");
-    var { randomBytes: randomBytes17, createHash: createHash10 } = __require("crypto");
+    var { randomBytes: randomBytes17, createHash: createHash11 } = __require("crypto");
     var { Duplex, Readable } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -2946,7 +2946,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash10("sha1").update(key + GUID).digest("base64");
+        const digest = createHash11("sha1").update(key + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -3315,7 +3315,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter3 = __require("events");
     var http2 = __require("http");
     var { Duplex } = __require("stream");
-    var { createHash: createHash10 } = __require("crypto");
+    var { createHash: createHash11 } = __require("crypto");
     var extension2 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -3622,7 +3622,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash10("sha1").update(key + GUID).digest("base64");
+        const digest = createHash11("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -8772,14 +8772,14 @@ function addressFromSocket(socket) {
   return [socket.remoteAddress, socket.remotePort];
 }
 async function waitForListening(server, host, port) {
-  return await new Promise((resolve12, reject) => {
+  return await new Promise((resolve13, reject) => {
     const onError = (error62) => {
       server.off("listening", onListening);
       reject(error62);
     };
     const onListening = () => {
       server.off("error", onError);
-      resolve12();
+      resolve13();
     };
     server.once("error", onError);
     server.once("listening", onListening);
@@ -10109,18 +10109,18 @@ function normalizeCandidateUfrag(message) {
   return { ...init, usernameFragment: fromString };
 }
 function settledState(event2, current, done) {
-  return new Promise((resolve12) => {
+  return new Promise((resolve13) => {
     if (done(current()) || event2.ended) {
-      resolve12(current());
+      resolve13(current());
       return;
     }
     const { unSubscribe } = event2.subscribe(
       (state2) => {
         if (!done(state2)) return;
         unSubscribe();
-        resolve12(state2);
+        resolve13(state2);
       },
-      () => resolve12(current())
+      () => resolve13(current())
     );
   });
 }
@@ -10635,7 +10635,7 @@ var init_lib = __esm({
           error62
         );
       };
-      watch = (cb, timeLimit) => new Promise((resolve12, reject) => {
+      watch = (cb, timeLimit) => new Promise((resolve13, reject) => {
         const timeout = timeLimit && setTimeout(() => {
           reject("Event watch timeout");
         }, timeLimit);
@@ -10644,22 +10644,22 @@ var init_lib = __esm({
           if (done) {
             if (timeout) clearTimeout(timeout);
             unSubscribe();
-            resolve12(args);
+            resolve13(args);
           }
         });
       });
-      asPromise = (timeLimit) => new Promise((resolve12, reject) => {
+      asPromise = (timeLimit) => new Promise((resolve13, reject) => {
         const timeout = timeLimit && setTimeout(() => {
           reject("Event asPromise timeout");
         }, timeLimit);
         this.once(
           (...args) => {
             if (timeout) clearTimeout(timeout);
-            resolve12(args);
+            resolve13(args);
           },
           () => {
             if (timeout) clearTimeout(timeout);
-            resolve12([]);
+            resolve13([]);
           },
           (err5) => {
             if (timeout) clearTimeout(timeout);
@@ -10961,7 +10961,7 @@ var init_lib = __esm({
         if (this.closed) {
           throw new Error("udp transport closed");
         }
-        await new Promise((resolve12, reject) => {
+        await new Promise((resolve13, reject) => {
           let settled = false;
           const settle2 = (error62) => {
             if (settled) return;
@@ -10969,7 +10969,7 @@ var init_lib = __esm({
             this.socket.off("listening", onListening);
             this.socket.off("error", onBindError);
             this.socket.off("close", onClose);
-            error62 ? reject(error62) : resolve12();
+            error62 ? reject(error62) : resolve13();
           };
           const onListening = () => {
             this.listening = true;
@@ -11167,7 +11167,7 @@ var init_lib = __esm({
         }
         const client = this.createClient();
         this.client = client;
-        this.connecting = new Promise((resolve12, reject) => {
+        this.connecting = new Promise((resolve13, reject) => {
           let settled = false;
           const settle2 = (error62) => {
             if (settled) return;
@@ -11176,7 +11176,7 @@ var init_lib = __esm({
             client.off(this.connectEvent, onConnect);
             client.off("error", onConnectError);
             this.rejectConnecting = void 0;
-            error62 ? reject(error62) : resolve12();
+            error62 ? reject(error62) : resolve13();
           };
           const onConnect = () => {
             settle2();
@@ -11223,13 +11223,13 @@ var init_lib = __esm({
       send = async (data2, addr) => {
         void addr;
         await this.connecting;
-        await new Promise((resolve12, reject) => {
+        await new Promise((resolve13, reject) => {
           this.client.write(data2, (err5) => {
             if (err5) {
               reject(err5);
               return;
             }
-            resolve12();
+            resolve13();
           });
         });
       };
@@ -18480,10 +18480,10 @@ var init_lib = __esm({
       }
     };
     cancelable = (ex) => {
-      let resolve12;
+      let resolve13;
       let reject;
       const p = new Promise((r, f) => {
-        resolve12 = r;
+        resolve13 = r;
         reject = f;
       });
       p.then(() => {
@@ -18494,9 +18494,9 @@ var init_lib = __esm({
         onCancel.complete();
       });
       const onCancel = new Event2();
-      ex(resolve12, reject, onCancel).catch(() => {
+      ex(resolve13, reject, onCancel).catch(() => {
       });
-      return { awaitable: p, resolve: resolve12, reject };
+      return { awaitable: p, resolve: resolve13, reject };
     };
     COOKIE = 554869826;
     FINGERPRINT_LENGTH = 8;
@@ -18989,21 +18989,21 @@ var init_lib = __esm({
           clearTimeout(this.waitTimer);
           this.waitTimer = void 0;
         }
-        const resolve12 = this.waitResolve;
+        const resolve13 = this.waitResolve;
         this.waitResolve = void 0;
-        resolve12?.();
+        resolve13?.();
       }
       wait(ms) {
-        return new Promise((resolve12) => {
+        return new Promise((resolve13) => {
           if (this.ended || this.signal?.aborted) {
-            resolve12();
+            resolve13();
             return;
           }
-          this.waitResolve = resolve12;
+          this.waitResolve = resolve13;
           this.waitTimer = setTimeout(() => {
             this.waitTimer = void 0;
             this.waitResolve = void 0;
-            resolve12();
+            resolve13();
           }, ms);
         });
       }
@@ -19284,13 +19284,13 @@ var init_lib = __esm({
       async sendFrame(data2, addr) {
         const entry = await this.getSocket(addr);
         try {
-          await new Promise((resolve12, reject) => {
+          await new Promise((resolve13, reject) => {
             entry.socket.write(encodeTcpFrame(data2), (error62) => {
               if (error62) {
                 reject(error62);
                 return;
               }
-              resolve12();
+              resolve13();
             });
           });
         } catch (error62) {
@@ -19373,7 +19373,7 @@ var init_lib = __esm({
         if (pending) {
           return await pending;
         }
-        const connecting = new Promise((resolve12, reject) => {
+        const connecting = new Promise((resolve13, reject) => {
           const socket = connect3({
             host: addr[0],
             port: addr[1],
@@ -19386,7 +19386,7 @@ var init_lib = __esm({
           };
           const onConnect = () => {
             socket.off("error", onError);
-            resolve12(entry);
+            resolve13(entry);
           };
           socket.once("error", onError);
           socket.once("connect", onConnect);
@@ -19435,8 +19435,8 @@ var init_lib = __esm({
       }
       async close() {
         await super.close();
-        await new Promise((resolve12) => {
-          this.server.close(() => resolve12());
+        await new Promise((resolve13) => {
+          this.server.close(() => resolve13());
         });
       }
     };
@@ -20091,8 +20091,8 @@ var init_lib = __esm({
     Connection2 = class {
       constructor(_iceControlling, options) {
         this._iceControlling = _iceControlling;
-        this.closedSignal = new Promise((resolve12) => {
-          this.signalClosed = resolve12;
+        this.closedSignal = new Promise((resolve13) => {
+          this.signalClosed = resolve13;
         });
         this.options = {
           ...defaultOptions,
@@ -21058,8 +21058,8 @@ var init_lib = __esm({
               serverReflexiveCandidate(protocol, stunServer).catch(
                 () => void 0
               ),
-              new Promise((resolve12) => {
-                timer2 = setTimeout(() => resolve12(void 0), timeout * 1e3);
+              new Promise((resolve13) => {
+                timer2 = setTimeout(() => resolve13(void 0), timeout * 1e3);
               })
             ]);
             clearTimeout(timer2);
@@ -21325,14 +21325,14 @@ var init_lib = __esm({
         return this.consentFresh;
       }
       abortableDelay(ms, signal) {
-        return new Promise((resolve12, reject) => {
+        return new Promise((resolve13, reject) => {
           if (signal.aborted) {
             reject(new DOMException("The operation was aborted", "AbortError"));
             return;
           }
           const timer2 = setTimeout(() => {
             signal.removeEventListener("abort", onAbort);
-            resolve12();
+            resolve13();
           }, ms);
           const onAbort = () => {
             clearTimeout(timer2);
@@ -23359,8 +23359,8 @@ var init_lib = __esm({
           this.outboundStreamSeq[streamId] = uint16Add(streamSeqNum, 1);
         }
         const lastChunk = chunks[chunks.length - 1];
-        const sent = lastChunk && !this.isStopped ? new Promise((resolve12) => {
-          this.sendWaiters.push({ chunk: lastChunk, resolve: resolve12 });
+        const sent = lastChunk && !this.isStopped ? new Promise((resolve13) => {
+          this.sendWaiters.push({ chunk: lastChunk, resolve: resolve13 });
         }) : void 0;
         await this.transmit();
         await sent;
@@ -29335,9 +29335,9 @@ var init_lib = __esm({
           this.settlePendingRtp(item);
         }
       }
-      enqueuePendingRtp(rtp, resolve12, reject) {
+      enqueuePendingRtp(rtp, resolve13, reject) {
         const packet = Buffer.isBuffer(rtp) ? RtpPacket.deSerialize(rtp) : rtp.clone();
-        this.pendingRtp.push({ packet, resolve: resolve12, reject });
+        this.pendingRtp.push({ packet, resolve: resolve13, reject });
         while (this.pendingRtp.length > this.pendingRtpMaxLength) {
           const dropped = this.pendingRtp.shift();
           if (dropped) {
@@ -29540,8 +29540,8 @@ var init_lib = __esm({
           await this.dispatchRtp(rtp);
           return;
         }
-        await new Promise((resolve12, reject) => {
-          this.enqueuePendingRtp(rtp, resolve12, reject);
+        await new Promise((resolve13, reject) => {
+          this.enqueuePendingRtp(rtp, resolve13, reject);
           void this.drainPendingRtp();
         });
       }
@@ -31851,7 +31851,7 @@ var init_lib = __esm({
       async close() {
         if (this.sctpTransport) {
           await this.sctpTransport.stop();
-          await new Promise((resolve12) => setImmediate(resolve12));
+          await new Promise((resolve13) => setImmediate(resolve13));
         }
         this.onDataChannel.allUnsubscribe();
       }
@@ -33818,11 +33818,11 @@ var init_lib = __esm({
         const previous = this.descriptionTail;
         let releaseDone;
         let releaseApplied;
-        const done = new Promise((resolve12) => {
-          releaseDone = resolve12;
+        const done = new Promise((resolve13) => {
+          releaseDone = resolve13;
         });
-        const applied = new Promise((resolve12) => {
-          releaseApplied = resolve12;
+        const applied = new Promise((resolve13) => {
+          releaseApplied = resolve13;
         });
         this.descriptionTail = afterApplied ? {
           done: Promise.all([previous.done, done]).then(() => void 0),
@@ -34394,7 +34394,7 @@ var init_lib = __esm({
             this.negotiationNeed.discardPendingOffer();
             this.negotiationNeed.recheck = true;
             this.setSignalingState("stable");
-            await new Promise((resolve12) => setImmediate(resolve12));
+            await new Promise((resolve13) => setImmediate(resolve13));
             this.assertOpenAfterYield();
           }
           if (remoteSdp.type === "offer" && this.signalingState === "have-remote-offer") {
@@ -44546,10 +44546,10 @@ var require_browser = __commonJS({
           text = canvas;
           canvas = void 0;
         }
-        return new Promise(function(resolve12, reject) {
+        return new Promise(function(resolve13, reject) {
           try {
             const data2 = QRCode.create(text, opts);
-            resolve12(renderFunc(data2, canvas, opts));
+            resolve13(renderFunc(data2, canvas, opts));
           } catch (e) {
             reject(e);
           }
@@ -44630,11 +44630,11 @@ var require_server = __commonJS({
     }
     function render(renderFunc, text, params) {
       if (!params.cb) {
-        return new Promise(function(resolve12, reject) {
+        return new Promise(function(resolve13, reject) {
           try {
             const data2 = QRCode.create(text, params.opts);
             return renderFunc(data2, params.opts, function(err5, data3) {
-              return err5 ? reject(err5) : resolve12(data3);
+              return err5 ? reject(err5) : resolve13(data3);
             });
           } catch (e) {
             reject(e);
@@ -49769,7 +49769,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve12) {
+function isRecursive(inst, stack, resolve13) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -49779,7 +49779,7 @@ function isRecursive(inst, stack, resolve12) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve12);
+      const answer = isRecursive(child, stack, resolve13);
       if (answer > result)
         result = answer;
     }
@@ -49790,7 +49790,7 @@ function isRecursive(inst, stack, resolve12) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve12) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve13) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -49854,7 +49854,7 @@ function isRecursive(inst, stack, resolve12) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve12 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve13 ? inst._zod.innerType : void 0);
       merge3(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -65550,7 +65550,8 @@ var connectIncomingPayloadSchema = external_exports.object({
   connectionId: external_exports.string().min(1),
   clientDeviceId: external_exports.string().min(1),
   clientIdentityKey: identityKeySchema,
-  authorization: external_exports.literal("account"),
+  authorization: external_exports.enum(["account", "guest"]),
+  grantScope: external_exports.array(external_exports.string().min(1).max(32)).max(8).optional(),
   preferredTransports: external_exports.array(external_exports.unknown()).min(1).max(MAX_PREFERRED_TRANSPORT_ENTRIES).pipe(external_exports.array(transportEnum)),
   relayEndpoint: external_exports.string().url().optional(),
   relayTicket: external_exports.string().min(1).optional(),
@@ -66331,8 +66332,8 @@ var HttpStream = class {
         for (let offset2 = 0; offset2 < chunk.byteLength; offset2 += MAX_CHUNK_BYTES) {
           const part = chunk.subarray(offset2, offset2 + MAX_CHUNK_BYTES);
           while (!this.finished && this.sendCredit < part.byteLength) {
-            await new Promise((resolve12) => {
-              this.wakeSender = resolve12;
+            await new Promise((resolve13) => {
+              this.wakeSender = resolve13;
             });
           }
           if (this.finished) {
@@ -66536,7 +66537,7 @@ var Connection = class _Connection {
   heartbeat;
   pongTimeout;
   static open(options, signal) {
-    return new Promise((resolve12, reject) => {
+    return new Promise((resolve13, reject) => {
       signal?.throwIfAborted();
       const socket = new import_websocket.default(options.tunnel.connectUrl, {
         headers: { authorization: `Bearer ${options.tunnel.token}`, ...PROTOCOL_HEADERS },
@@ -66558,7 +66559,7 @@ var Connection = class _Connection {
       socket.once("open", () => {
         removeAbort();
         socket.removeAllListeners("error");
-        resolve12(new _Connection(socket, options));
+        resolve13(new _Connection(socket, options));
       });
     });
   }
@@ -66566,8 +66567,8 @@ var Connection = class _Connection {
     this.socket = socket;
     this.options = options;
     let resolveClosed;
-    this.closed = new Promise((resolve12) => {
-      resolveClosed = resolve12;
+    this.closed = new Promise((resolve13) => {
+      resolveClosed = resolve13;
     });
     socket.on("message", (data2, isBinary2) => {
       clearTimeout(this.pongTimeout);
@@ -73906,6 +73907,10 @@ var ServerCredentialStore = class {
   withRoleLock(operation) {
     return withQueueLock(`${this.path}.refresh-lock`, operation);
   }
+  /** 检查任意已有设备凭据，自动注册不得覆盖不同 Server 或身份的记录。 */
+  async hasCredentials() {
+    return exists(this.path);
+  }
   async pairingHostOnly() {
     const policy = await readPrivateJson(join(dirname(this.path), "pairing-host-only.json"));
     if (policy === void 0) return false;
@@ -74033,7 +74038,7 @@ async function withQueueLock(lock, operation) {
       const preceding = entries.some((entry) => entry.id !== id7 && (entry.ticket === void 0 || entry.ticket < ticket || entry.ticket === ticket && entry.id < id7));
       if (!preceding) break;
       if (Date.now() >= deadline) throw new ServerCredentialsBusyError();
-      await new Promise((resolve12) => setTimeout(resolve12, 50));
+      await new Promise((resolve13) => setTimeout(resolve13, 50));
     }
     return await operation();
   } finally {
@@ -74075,7 +74080,7 @@ async function ensureQueueMarker(lock, deadline) {
       if (!await isLockContention(error62, lock)) throw error62;
       if (await readQueueMarker(lock) === SERVER_CREDENTIALS_QUEUE_MARKER) return;
       if (Date.now() >= deadline) throw new ServerCredentialsBusyError();
-      await new Promise((resolve12) => setTimeout(resolve12, 50));
+      await new Promise((resolve13) => setTimeout(resolve13, 50));
     }
   }
 }
@@ -74689,8 +74694,8 @@ function validateVolatileSchema(schema, path = [], blocked = false, seen = /* @_
   if (schema.inner && (schema.type !== "lazy" || schema.inner[kSchema])) validateVolatileSchema(schema.inner, [...path, "*"], true, seen);
   if (schema.list) for (let index = 0; index < schema.list.length; index++) validateVolatileSchema(schema.list[index], [...path, String(index)], true, seen);
 }
-Schema.extend = function extend2(type, resolve12) {
-  resolvers[type] = resolve12;
+Schema.extend = function extend2(type, resolve13) {
+  resolvers[type] = resolve13;
 };
 Schema.resolve = function resolve(data2, schema, options = {}, strict = false) {
   if (!schema) return [data2];
@@ -75078,7 +75083,7 @@ defineMethod("transform", [
 ], ({ inner }, isInner) => inner.toString(isInner));
 
 // packages/plugin/src/config.ts
-var DEFAULT_REMOTE_SERVER_URL = "https://dsh.r2049.cn";
+var DEFAULT_REMOTE_SERVER_URL = process.env.DSH_REMOTE_DEFAULT_SERVER?.trim() || "https://dsh.r2049.cn";
 var DEFAULT_DETACHED_APPROVAL_GRACE_SEC = 300;
 var MAX_DETACHED_APPROVAL_GRACE_SEC = 600;
 function clampDetachedApprovalGraceSec(value) {
@@ -75493,6 +75498,25 @@ var HostServerApi = class {
       await this.clearAuthorization();
     }
   }
+  /**
+   * Mint a one-time pairing code for another device (QR pairing).
+   *
+   * Uses this device's access token: an already-authorized device may pull one
+   * more device into the same account, which is what the mobile scan flow needs
+   * (the Host has no account session at all).
+   */
+  async createPairingCode() {
+    const body = await this.request(
+      "/api/v1/account/registration-codes",
+      { method: "POST", body: "{}" }
+    );
+    const code = body?.code;
+    const expiresAt = body?.expiresAt;
+    if (typeof code !== "string" || code.length === 0 || typeof expiresAt !== "number") {
+      throw new ServerApiError("INVALID_MESSAGE", "The Server returned an invalid pairing code.", false);
+    }
+    return { code, expiresAt };
+  }
   async authorizeWithAccount(identity3, email3, password, recoverIdentity, verification) {
     this.bindIdentity(identity3);
     const epoch = this.credentialsEpoch;
@@ -75647,6 +75671,72 @@ var HostServerApi = class {
       authorizationMethod: "host_registration_code"
     });
     return { method: "host_registration_code" };
+  }
+  /**
+   * 向调用方已信任的 Server 交换 IAM 账号会话，再注册 Host。
+   * IAM 与会话令牌只留在请求内存。
+   *
+   * 服务端吊销设备是**永久**的：`DELETE /account/devices/{id}` 之后同一 deviceId 再注册一律 403
+   * `DEVICE_REVOKED`。IAM 登录是用户的显式重新授权动作，所以这里和账号密码、OAuth 登录保持同一口径：
+   * 同 Server、同设备身份的旧凭据允许被这次授权覆盖（旧凭据已被吊销时这就是唯一出路）；
+   * 命中吊销且调用方提供 `recoverIdentity` 时轮换本机身份后重试一次。其它身份或其它 Server 的凭据
+   * 仍然要求显式迁移，不能在这里被悄悄覆盖。
+   */
+  async authorizeWithIamToken(identity3, accessToken, signal, recoverIdentity) {
+    if (this.role !== "host") {
+      throw new ServerApiError("METHOD_NOT_ALLOWED", "IAM Host registration requires a Host device.", false);
+    }
+    this.bindIdentity(identity3);
+    const epoch = this.credentialsEpoch;
+    let session2;
+    const attempt = async (candidate, attemptEpoch) => {
+      return await this.withRefreshLock(async () => {
+        this.lifetime.signal.throwIfAborted();
+        signal?.throwIfAborted();
+        this.assertCredentialsEpoch(attemptEpoch);
+        if (await this.store.hasCredentials()) {
+          const existing = await this.store.load(this.baseUrl, candidate.deviceId);
+          if (existing === void 0) {
+            throw new ServerApiError("AUTHORIZATION_EXISTS", "Existing device credentials require explicit account migration.", false);
+          }
+        }
+        const generation = await this.store.authorizationGeneration();
+        session2 ??= validateWebLogin(await this.publicRequest("/api/v1/auth/iam", {
+          method: "POST",
+          body: JSON.stringify({ token: accessToken }),
+          signal
+        }));
+        if (session2.expiresAt <= Date.now()) {
+          throw new ServerApiError("INVALID_MESSAGE", "The Server returned an expired account session.", false);
+        }
+        const tokens = validateTokens(await this.publicRequest("/api/v1/devices/register", {
+          method: "POST",
+          body: JSON.stringify({ v: 1, device: this.deviceDescriptor(candidate) }),
+          signal
+        }, session2.token));
+        this.lifetime.signal.throwIfAborted();
+        signal?.throwIfAborted();
+        await this.store.requireGeneration(generation);
+        await this.store.requireIdentity(candidate.deviceId);
+        this.assertCredentialsEpoch(attemptEpoch);
+        await this.saveEnrollmentWhileLocked(attemptEpoch, {
+          serverUrl: this.baseUrl,
+          deviceId: candidate.deviceId,
+          authorizationMethod: "account",
+          account: session2.account,
+          ...tokens
+        });
+        return { method: "account", account: session2.account, expiresAt: session2.expiresAt, isAdmin: session2.isAdmin };
+      });
+    };
+    try {
+      return await attempt(identity3, epoch);
+    } catch (error62) {
+      if (!(error62 instanceof ServerApiError) || error62.code !== "DEVICE_REVOKED" || recoverIdentity === void 0) throw error62;
+      const generation = await this.store.authorizationGeneration();
+      const replacement = await this.recoverRevokedIdentity(recoverIdentity, epoch, generation);
+      return await attempt(replacement.identity, replacement.epoch);
+    }
   }
   async authorizeOwnedRole(identity3, authorizingAccessToken, account, source) {
     this.bindIdentity(identity3);
@@ -75963,6 +76053,7 @@ var HostServerApi = class {
       signal.throwIfAborted();
       const response = await this.fetchImplementation(`${baseUrl}${path}`, {
         ...init,
+        redirect: "manual",
         signal,
         headers: {
           Accept: "application/json",
@@ -75971,6 +76062,9 @@ var HostServerApi = class {
           ...init.headers
         }
       });
+      if (response.status >= 300 && response.status < 400) {
+        throw new ServerApiError("CONNECTION_FAILED", "Server redirects are not allowed.", false, response.status);
+      }
       const body = await parseBody(response);
       signal.throwIfAborted();
       if (!response.ok) {
@@ -75997,6 +76091,7 @@ var HostServerApi = class {
       return body;
     } catch (error62) {
       if (this.lifetime.signal.aborted) throw this.lifetime.signal.reason;
+      if (init.signal?.aborted === true) throw new ServerApiError("CONNECTION_CLOSED", "The request was cancelled.", false);
       if (error62 instanceof ServerApiError) throw error62;
       throw new ServerApiError("CONNECTION_FAILED", "Server request failed.", true, void 0, void 0, controller.signal.aborted ? "timeout" : "network_error");
     } finally {
@@ -76137,8 +76232,17 @@ function parseAuthorizedPeer(value) {
     identityKey: item.identityKey,
     membershipId: item.membershipId,
     ...typeof item.online === "boolean" ? { online: item.online } : {},
-    ...typeof item.lastSeenAt === "number" && Number.isSafeInteger(item.lastSeenAt) ? { lastSeenAt: item.lastSeenAt } : {}
+    ...typeof item.lastSeenAt === "number" && Number.isSafeInteger(item.lastSeenAt) ? { lastSeenAt: item.lastSeenAt } : {},
+    ...parseGuestGrant(item.guest) === void 0 ? {} : { guest: parseGuestGrant(item.guest) }
   };
+}
+function parseGuestGrant(value) {
+  if (value === void 0) return void 0;
+  const item = requireRecord(value, "guest grant");
+  if (typeof item.hostDeviceId !== "string" || item.hostDeviceId.length === 0 || !Array.isArray(item.scope) || typeof item.expiresAt !== "number" || !Number.isSafeInteger(item.expiresAt)) {
+    throw new ServerApiError("INVALID_MESSAGE", "The Server returned invalid guest grant data.", false);
+  }
+  return { hostDeviceId: item.hostDeviceId, scope: item.scope.filter((entry) => typeof entry === "string"), expiresAt: item.expiresAt };
 }
 function parseIceServer(value) {
   const parsed = parseRtcIceServer(value);
@@ -76517,8 +76621,8 @@ async function waitForCheck(connector, signal) {
   let timer2;
   let onAbort;
   try {
-    return await Promise.race([connector.closed, new Promise((resolve12) => {
-      onAbort = () => resolve12(void 0);
+    return await Promise.race([connector.closed, new Promise((resolve13) => {
+      onAbort = () => resolve13(void 0);
       signal.addEventListener("abort", onAbort, { once: true });
       timer2 = setTimeout(onAbort, 12e4);
       timer2.unref();
@@ -77928,8 +78032,8 @@ var DirectPreferredRace = class {
   constructor(signal, windowMs = 3e3, deadlineMs = 12e3, deferWindow = false) {
     this.signal = signal;
     this.windowMs = windowMs;
-    this.result = new Promise((resolve12, reject) => {
-      this.resolve = resolve12;
+    this.result = new Promise((resolve13, reject) => {
+      this.resolve = resolve13;
       this.reject = reject;
     });
     this.deadlineAt = Date.now() + deadlineMs;
@@ -78020,7 +78124,7 @@ async function waitForRelayCapacity(socket) {
   while ((socket.bufferedAmount ?? 0) > 512 * 1024) {
     if (socket.readyState !== 1 || Date.now() - started > 1e4)
       throw new Error("Relay consumer is too slow or disconnected");
-    await new Promise((resolve12) => setTimeout(resolve12, 10));
+    await new Promise((resolve13) => setTimeout(resolve13, 10));
   }
   if (socket.readyState !== 1)
     throw new Error("Relay transport closed");
@@ -78500,8 +78604,8 @@ var RtcDataChannelTransport = class {
     if (this.connectPromise !== void 0)
       return this.connectPromise;
     this.armAbort(signal);
-    this.connectPromise = new Promise((resolve12, reject) => {
-      this.openResolve = resolve12;
+    this.connectPromise = new Promise((resolve13, reject) => {
+      this.openResolve = resolve13;
       this.openReject = reject;
       this.negotiateTimer = setTimeout(() => {
         void this.failOpenAfterStats(new RtcConnectError("RTC_CONNECT_TIMEOUT", `WebRTC negotiation timed out after ${this.negotiateTimeoutMs}ms.`));
@@ -78747,10 +78851,10 @@ var RtcDataChannelTransport = class {
           return;
         }
         this.opened = true;
-        const resolve12 = this.openResolve;
+        const resolve13 = this.openResolve;
         this.openResolve = void 0;
         this.openReject = void 0;
-        resolve12?.();
+        resolve13?.();
       });
     };
     channel.onmessage = (event2) => {
@@ -78883,9 +78987,9 @@ var RtcDataChannelTransport = class {
     this.lastBufferedAmount = 0;
   }
   async refreshStatsDiagnostics(onGlobalIpv6Pair) {
-    const stats = [...await new Promise((resolve12, reject) => {
+    const stats = [...await new Promise((resolve13, reject) => {
       const timer2 = setTimeout(() => reject(new Error("WebRTC statistics timed out.")), 250);
-      Promise.resolve().then(() => this.pc.getStats()).then(resolve12, reject).finally(() => clearTimeout(timer2));
+      Promise.resolve().then(() => this.pc.getStats()).then(resolve13, reject).finally(() => clearTimeout(timer2));
     })];
     if (this.closed)
       return {};
@@ -79176,7 +79280,7 @@ function asError(error62) {
   return error62 instanceof Error ? error62 : new RtcConnectError("RTC_FAILED", "WebRTC negotiation failed.");
 }
 function sleep2(ms) {
-  return new Promise((resolve12) => setTimeout(resolve12, ms));
+  return new Promise((resolve13) => setTimeout(resolve13, ms));
 }
 
 // packages/webrtc/dist/control-lease.js
@@ -79328,8 +79432,8 @@ var AdaptiveTransport = class extends BaseTransport {
     this.socket = new WebSocket(this.url);
     this.controlFrameLimits = {};
     this.socket.binaryType = "arraybuffer";
-    await new Promise((resolve12, reject) => {
-      this.readyResolve = resolve12;
+    await new Promise((resolve13, reject) => {
+      this.readyResolve = resolve13;
       this.readyReject = reject;
       const onAbort = () => this.failConnection(new Error("Adaptive connection was aborted"));
       this.options.signal?.addEventListener("abort", onAbort, { once: true });
@@ -79866,7 +79970,7 @@ var AdaptiveTransport = class extends BaseTransport {
   async fetchIceServers(connectionId, signal) {
     if (this.options.fetchIceServers === void 0)
       return [];
-    return new Promise((resolve12, reject) => {
+    return new Promise((resolve13, reject) => {
       const request2 = new AbortController();
       let settled = false;
       const finish = (error62, servers = []) => {
@@ -79878,7 +79982,7 @@ var AdaptiveTransport = class extends BaseTransport {
         if (error62)
           reject(error62);
         else
-          resolve12(servers);
+          resolve13(servers);
       };
       const onAbort = () => {
         finish(new Error("ICE configuration request was aborted"));
@@ -79928,7 +80032,7 @@ var AdaptiveTransport = class extends BaseTransport {
     const socket = new WebSocket(assignment.relayEndpoint);
     socket.binaryType = "arraybuffer";
     this.dataSocket = socket;
-    await new Promise((resolve12, reject) => {
+    await new Promise((resolve13, reject) => {
       const clearTimer = () => {
         if (this.dataSocketTimer !== void 0)
           clearTimeout(this.dataSocketTimer);
@@ -79965,7 +80069,7 @@ var AdaptiveTransport = class extends BaseTransport {
             }
             clearTimer();
             this.dataReady = true;
-            resolve12();
+            resolve13();
             return;
           }
           void this.handleDataSocketFrame(socket, data2.type, data2.payload).catch((error62) => {
@@ -80248,13 +80352,13 @@ var RemoteClientCore = class {
     }
     const timeoutMs = typeof options === "number" ? options : callTimeoutMs(this.timeoutMs, options);
     const request2 = createRpcRequest(method, params);
-    const result = new Promise((resolve12, reject) => {
+    const result = new Promise((resolve13, reject) => {
       const timer2 = setTimeout(() => {
         this.rejectPending(request2.id, new RemoteClientError("RPC_TIMEOUT", `RPC ${method} timed out after ${timeoutMs}ms`));
       }, timeoutMs);
       const pending = {
         method,
-        resolve: resolve12,
+        resolve: resolve13,
         reject,
         timer: timer2
       };
@@ -80418,7 +80522,7 @@ function attachSharedInFlight(entry, signal) {
     return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
   }
   entry.waiters += 1;
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve13, reject) => {
     let finished = false;
     const onAbort = () => {
       if (finished) return;
@@ -80435,7 +80539,7 @@ function attachSharedInFlight(entry, signal) {
         if (finished) return;
         finished = true;
         signal?.removeEventListener("abort", onAbort);
-        resolve12(cloneStructured(value));
+        resolve13(cloneStructured(value));
       },
       (error62) => {
         if (finished) return;
@@ -82154,7 +82258,7 @@ var AsyncValueQueue = class {
         continue;
       }
       if (this.closed) return;
-      const next = await new Promise((resolve12) => this.waiters.push(resolve12));
+      const next = await new Promise((resolve13) => this.waiters.push(resolve13));
       if (next.done) return;
       yield next.value;
     }
@@ -83217,11 +83321,11 @@ var AcpSessionTitles = class {
   }
 };
 function waitForTitle(delay2, signal) {
-  return new Promise((resolve12) => {
+  return new Promise((resolve13) => {
     const finish = () => {
       clearTimeout(timer2);
       signal.removeEventListener("abort", finish);
-      resolve12();
+      resolve13();
     };
     const timer2 = setTimeout(finish, delay2);
     signal.addEventListener("abort", finish, { once: true });
@@ -84773,7 +84877,7 @@ function shortId(value) {
 }
 async function waitForCodexFrames(stream, signal) {
   if (signal?.aborted) throw new ClientModeError("RPC_ABORTED", "The Codex event poll was cancelled.");
-  await new Promise((resolve12, reject) => {
+  await new Promise((resolve13, reject) => {
     const previousWake = stream.wake;
     const timer2 = setTimeout(done, 25e3);
     const onAbort = () => {
@@ -84787,7 +84891,7 @@ async function waitForCodexFrames(stream, signal) {
     }
     function done() {
       cleanup();
-      resolve12();
+      resolve13();
     }
     stream.wake = () => {
       previousWake();
@@ -85235,7 +85339,7 @@ var ClientSecureTransport = class {
   }
 };
 async function waitForResponder(inner, noise, signal) {
-  await new Promise((resolve12, reject) => {
+  await new Promise((resolve13, reject) => {
     let settled = false;
     let unsubscribe = () => {
     };
@@ -85250,7 +85354,7 @@ async function waitForResponder(inner, noise, signal) {
       unsubscribe();
       unsubscribeClose();
       signal.removeEventListener("abort", onAbort);
-      if (error62 === void 0) resolve12();
+      if (error62 === void 0) resolve13();
       else reject(error62);
     };
     unsubscribe = inner.onHandshake((step, data2) => {
@@ -85484,11 +85588,11 @@ var ClientReconnect = class {
   async run(connect4, pending) {
     while (!pending.signal.aborted) {
       const delay2 = Math.random() * this.config.maxDelayMs;
-      await new Promise((resolve12) => {
+      await new Promise((resolve13) => {
         const finish = () => {
           clearTimeout(timer2);
           pending.signal.removeEventListener("abort", finish);
-          resolve12();
+          resolve13();
         };
         const timer2 = setTimeout(finish, delay2);
         pending.signal.addEventListener("abort", finish, { once: true });
@@ -85786,7 +85890,7 @@ var LoopbackHost = class {
         const response = handle.response;
         let chunk = response.read(Math.min(response.readableLength || LOOPBACK_CHUNK_BYTES, LOOPBACK_CHUNK_BYTES));
         if (chunk === null && !response.readableEnded && !response.destroyed) {
-          await new Promise((resolve12, reject) => {
+          await new Promise((resolve13, reject) => {
             const timer2 = setTimeout(() => finish(new Error("timeout")), 2e4);
             const ready = () => finish();
             const fail6 = () => finish(new Error("closed"));
@@ -85796,7 +85900,7 @@ var LoopbackHost = class {
               response.off("end", ready);
               response.off("close", ready);
               response.off("error", fail6);
-              error62 === void 0 ? resolve12() : reject(error62);
+              error62 === void 0 ? resolve13() : reject(error62);
             };
             response.once("readable", ready);
             response.once("end", ready);
@@ -85827,22 +85931,22 @@ var LoopbackHost = class {
           this.close(value.id);
           throw new RpcError("RATE_LIMITED", "Preview WebSocket buffer exceeded its limit.");
         }
-        await new Promise((resolve12, reject) => handle.socket.send(data2, { binary: value.binary }, (error62) => error62 ? reject(new RpcError("LOOPBACK_CLOSED", "Preview socket closed.")) : resolve12()));
+        await new Promise((resolve13, reject) => handle.socket.send(data2, { binary: value.binary }, (error62) => error62 ? reject(new RpcError("LOOPBACK_CLOSED", "Preview socket closed.")) : resolve13()));
         return { sent: true };
       }
       if (value.op === "ws.read") {
         if (handle.reading) throw new RpcError("REQUEST_CONFLICT", "Only one preview read may be pending.");
         handle.reading = true;
         try {
-          if (handle.messages.length === 0 && !handle.closed) await new Promise((resolve12) => {
+          if (handle.messages.length === 0 && !handle.closed) await new Promise((resolve13) => {
             const timer2 = setTimeout(() => {
               handle.wake = void 0;
-              resolve12();
+              resolve13();
             }, 2e4);
             handle.wake = () => {
               clearTimeout(timer2);
               handle.wake = void 0;
-              resolve12();
+              resolve13();
             };
           });
           let bytes = 0;
@@ -85889,7 +85993,7 @@ var LoopbackHost = class {
   openHttp(value) {
     const body = value.body === void 0 ? void 0 : Buffer.from(value.body, "base64");
     if ((body?.length ?? 0) > LOOPBACK_MAX_BODY_BYTES) throw new Error("body limit");
-    return new Promise((resolve12, reject) => {
+    return new Promise((resolve13, reject) => {
       const headers = Object.fromEntries(cleanHeaders(value.headers));
       let handle;
       const request2 = httpRequest({
@@ -85908,7 +86012,7 @@ var LoopbackHost = class {
         handle.response = response;
         response.on("error", () => void 0);
         clearTimeout(timer2);
-        resolve12({ status: response.statusCode ?? 502, headers: cleanHeaders(headerPairs(response.headers)) });
+        resolve13({ status: response.statusCode ?? 502, headers: cleanHeaders(headerPairs(response.headers)) });
       });
       const timer2 = setTimeout(() => {
         request2.destroy();
@@ -85924,7 +86028,7 @@ var LoopbackHost = class {
     });
   }
   openWs(value) {
-    return new Promise((resolve12, reject) => {
+    return new Promise((resolve13, reject) => {
       const socket = new import_websocket.default(`ws://127.0.0.1:${value.port}${value.path}`, value.protocols, {
         headers: Object.fromEntries(cleanHeaders(value.headers)),
         followRedirects: false,
@@ -85934,7 +86038,7 @@ var LoopbackHost = class {
       });
       const handle = { kind: "ws", port: value.port, socket, messages: [], bytes: 0, reading: false, closed: false, touched: Date.now() };
       this.handles.set(value.id, handle);
-      socket.once("open", () => resolve12({ protocol: socket.protocol }));
+      socket.once("open", () => resolve13({ protocol: socket.protocol }));
       socket.on("message", (data2, binary) => {
         if (handle.closed) return;
         const message = { data: Buffer.from(data2).toString("base64"), binary };
@@ -85993,7 +86097,7 @@ var LoopbackPreview = class {
       for (const client of running.ws.clients) client.terminate();
       running.ws.close();
       running.server.closeAllConnections();
-      await new Promise((resolve12) => running.server.close(() => resolve12()));
+      await new Promise((resolve13) => running.server.close(() => resolve13()));
     }
     this.servers.clear();
   }
@@ -86048,11 +86152,11 @@ var LoopbackPreview = class {
         void this.release(id7);
       });
     });
-    await new Promise((resolve12, reject) => {
+    await new Promise((resolve13, reject) => {
       server.once("error", reject);
       server.listen(0, "127.0.0.1", () => {
         server.off("error", reject);
-        resolve12();
+        resolve13();
       });
     });
     const address2 = server.address();
@@ -86118,10 +86222,10 @@ var LoopbackPreview = class {
       while (!signal.aborted) {
         const chunk = await this.client.rpc("loopback.call", { op: "http.read", id: id7 }, signal);
         if (chunk.data !== "" && !res.write(Buffer.from(chunk.data, "base64"))) {
-          await new Promise((resolve12, reject) => {
+          await new Promise((resolve13, reject) => {
             const ready = () => {
               cleanup();
-              resolve12();
+              resolve13();
             };
             const closed = () => {
               cleanup();
@@ -86181,7 +86285,7 @@ var LoopbackPreview = class {
           const result = await this.client.rpc("loopback.call", { op: "ws.read", id: id7 }, signal);
           for (const message of result.messages) {
             if (socket.bufferedAmount > 1024 * 1024) throw new Error("slow preview");
-            await new Promise((resolve12, reject) => socket.send(Buffer.from(message.data, "base64"), { binary: message.binary }, (error62) => error62 ? reject(error62) : resolve12()));
+            await new Promise((resolve13, reject) => socket.send(Buffer.from(message.data, "base64"), { binary: message.binary }, (error62) => error62 ? reject(error62) : resolve13()));
           }
           if (result.closed) break;
         }
@@ -89850,13 +89954,13 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
 function awaitWithAbort(promise2, signal) {
   if (signal === void 0) return promise2;
   signal.throwIfAborted();
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve13, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     promise2.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
-        resolve12(value);
+        resolve13(value);
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -90710,7 +90814,7 @@ var RemoteTypertGateway2 = class {
       if (signal.aborted) return;
       if (resyncRequired || isRecord8(error62) && error62.isDSHRemoteError === true) throw error62;
       if (this.deferStreamDisconnect) {
-        await new Promise((resolve12) => signal.addEventListener("abort", () => resolve12(), { once: true }));
+        await new Promise((resolve13) => signal.addEventListener("abort", () => resolve13(), { once: true }));
         return;
       }
       throw error62;
@@ -90724,7 +90828,7 @@ var RemoteTypertGateway2 = class {
     signal.throwIfAborted();
     yield snapshot2;
     if (this.deferStreamDisconnect && !signal.aborted) {
-      await new Promise((resolve12) => signal.addEventListener("abort", () => resolve12(), { once: true }));
+      await new Promise((resolve13) => signal.addEventListener("abort", () => resolve13(), { once: true }));
     }
   }
   async *iterate(streamId, endpoint, queue, unsubscribe, unsubscribeClose, signal, onAbort, lifetime2, transferSignal, disconnected, sessionId, fallbackSnapshot) {
@@ -90778,7 +90882,7 @@ var RemoteTypertGateway2 = class {
   async deferDisconnect(error62, disconnected, signal) {
     if (!this.deferStreamDisconnect || !disconnected || signal.aborted) return;
     if (isRecord8(error62) && error62.isDSHRemoteError === true) return;
-    await new Promise((resolve12) => signal.addEventListener("abort", () => resolve12(), { once: true }));
+    await new Promise((resolve13) => signal.addEventListener("abort", () => resolve13(), { once: true }));
   }
   async callTransferred(encoded, signal, rpcOptions) {
     if (encoded.byteLength > MAX_HARNESS_API_TRANSFER_BYTES) {
@@ -90895,7 +90999,7 @@ var AsyncValueQueue3 = class {
         if (this.error !== void 0) throw this.error;
         return;
       }
-      const next = await new Promise((resolve12) => this.waiters.push(resolve12));
+      const next = await new Promise((resolve13) => this.waiters.push(resolve13));
       if (next.done) {
         if (this.error !== void 0) throw this.error;
         return;
@@ -91908,8 +92012,8 @@ var Queue = class {
         this.bytes -= entry.bytes;
         yield entry.value;
       } else if (this.closed) break;
-      else await new Promise((resolve12) => {
-        this.wake = resolve12;
+      else await new Promise((resolve13) => {
+        this.wake = resolve13;
       });
     }
     if (this.error) throw this.error;
@@ -91982,8 +92086,8 @@ var TerminalCarrierCompat = class {
     const abort = () => entry.control.abort();
     signal.addEventListener("abort", abort, { once: true });
     try {
-      await new Promise((resolve12, reject) => {
-        entry.pending.set(sequence2, { resolve: resolve12, reject });
+      await new Promise((resolve13, reject) => {
+        entry.pending.set(sequence2, { resolve: resolve13, reject });
         try {
           entry.queue.push(value);
         } catch (error62) {
@@ -92020,8 +92124,8 @@ async function openRemoteTerminal(target3, payload, signal, uplink) {
     throw error62;
   }
   let startInput;
-  const ready = new Promise((resolve12) => {
-    startInput = resolve12;
+  const ready = new Promise((resolve13) => {
+    startInput = resolve13;
   });
   lifetime2.addEventListener("abort", startInput, { once: true });
   if (lifetime2.aborted) startInput();
@@ -92543,8 +92647,8 @@ var ExternalNativePeerConnection = class {
   request(method, payload) {
     if (this.closed) return Promise.reject(new Error("native rtc helper is closed"));
     const id7 = this.nextRequestId++;
-    const promise2 = new Promise((resolve12, reject) => {
-      this.pending.set(id7, { resolve: resolve12, reject });
+    const promise2 = new Promise((resolve13, reject) => {
+      this.pending.set(id7, { resolve: resolve13, reject });
     });
     this.write({ id: id7, method, payload });
     return promise2;
@@ -93522,10 +93626,10 @@ function parseRouteTarget(value) {
 async function detectRouteHostIpv4(target3, timeoutMs) {
   const socket = createSocket4("udp4");
   try {
-    return await new Promise((resolve12, reject) => {
+    return await new Promise((resolve13, reject) => {
       const timer2 = setTimeout(() => {
         cleanup();
-        resolve12(void 0);
+        resolve13(void 0);
       }, timeoutMs);
       const cleanup = () => {
         clearTimeout(timer2);
@@ -93539,7 +93643,7 @@ async function detectRouteHostIpv4(target3, timeoutMs) {
       socket.connect(target3.port, target3.host, () => {
         cleanup();
         const address2 = socket.address();
-        resolve12(typeof address2 === "string" ? void 0 : address2.address);
+        resolve13(typeof address2 === "string" ? void 0 : address2.address);
       });
     });
   } finally {
@@ -95647,7 +95751,7 @@ async function withIdentityLock(directory, operation) {
         "IDENTITY_LOCKED"
       );
     }
-    await new Promise((resolve12) => setTimeout(resolve12, delay2));
+    await new Promise((resolve13) => setTimeout(resolve13, delay2));
     delay2 = Math.min(delay2 * 2, LOCK_RETRY_MAX_MS);
   }
   try {
@@ -96001,10 +96105,10 @@ var ControlStatusStream = class {
 
 // packages/plugin/src/codex/domain.ts
 import { randomUUID as randomUUID14 } from "node:crypto";
-import { accessSync, constants as constants4, existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync2, statSync as statSync3 } from "node:fs";
+import { accessSync, constants as constants4, existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync3, statSync as statSync4 } from "node:fs";
 import { readdir as readdir3, realpath as realpath3, stat as stat4 } from "node:fs/promises";
-import { homedir as homedir3 } from "node:os";
-import { basename as basename6, isAbsolute as isAbsolute4, join as join8, relative as relative2, resolve as resolve5 } from "node:path";
+import { homedir as homedir4 } from "node:os";
+import { basename as basename6, isAbsolute as isAbsolute5, join as join9, relative as relative2, resolve as resolve6 } from "node:path";
 
 // packages/plugin/src/attention-tracker.ts
 import { randomBytes as randomBytes12 } from "node:crypto";
@@ -96947,7 +97051,7 @@ var HostAttentionTracker = class {
   }
   waitBotBackoff(delayMs) {
     if (this.closed) return Promise.resolve();
-    return new Promise((resolve12) => {
+    return new Promise((resolve13) => {
       const done = () => {
         if (this.botObserverRetryTimer !== void 0) {
           clearTimeout(this.botObserverRetryTimer);
@@ -96956,7 +97060,7 @@ var HostAttentionTracker = class {
         if (this.botObserverRetryWake === done) {
           this.botObserverRetryWake = void 0;
         }
-        resolve12();
+        resolve13();
       };
       this.botObserverRetryWake = done;
       this.botObserverRetryTimer = setTimeout(done, delayMs);
@@ -97214,7 +97318,7 @@ var HostAttentionTracker = class {
   }
   waitBackoff(delayMs) {
     if (this.closed) return Promise.resolve();
-    return new Promise((resolve12) => {
+    return new Promise((resolve13) => {
       let settled = false;
       const done = () => {
         if (settled) return;
@@ -97224,7 +97328,7 @@ var HostAttentionTracker = class {
           this.observerRetryTimer = void 0;
         }
         this.observerRetryWake = void 0;
-        resolve12();
+        resolve13();
       };
       this.observerRetryWake = done;
       this.observerRetryTimer = setTimeout(done, Math.max(0, delayMs));
@@ -98251,8 +98355,8 @@ var WorkspaceGitHost = class {
     let timer2;
     await Promise.race([
       Promise.allSettled(pending),
-      new Promise((resolve12) => {
-        timer2 = setTimeout(resolve12, CLOSE_GRACE_MS);
+      new Promise((resolve13) => {
+        timer2 = setTimeout(resolve13, CLOSE_GRACE_MS);
         timer2.unref?.();
       })
     ]);
@@ -99551,8 +99655,8 @@ async function raceTurnStarting(observer, sessionId, nativeTurnId, timeoutMs = D
   try {
     await Promise.race([
       Promise.resolve(observer.onTurnStarting(sessionId, nativeTurnId)).catch(() => void 0),
-      new Promise((resolve12) => {
-        timer2 = setTimeout(resolve12, timeoutMs);
+      new Promise((resolve13) => {
+        timer2 = setTimeout(resolve13, timeoutMs);
         timer2.unref?.();
       })
     ]);
@@ -101000,8 +101104,8 @@ var CodexAppServerClient = class {
       throw new CodexAppServerError("CODEX_BINARY_UNAVAILABLE", "Codex App Server binary is unavailable.", { cause });
     }
     let resolveExit;
-    const exitPromise = new Promise((resolve12) => {
-      resolveExit = resolve12;
+    const exitPromise = new Promise((resolve13) => {
+      resolveExit = resolve13;
     });
     this.childExitPromises.set(child, exitPromise);
     this.process = child;
@@ -101073,13 +101177,13 @@ var CodexAppServerClient = class {
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
-    const result = new Promise((resolve12, reject) => {
+    const result = new Promise((resolve13, reject) => {
       const timer2 = setTimeout(() => {
         this.pending.delete(id7);
         reject(new CodexAppServerError("CODEX_REQUEST_TIMEOUT", "Codex App Server request timed out."));
       }, timeoutMs);
       timer2.unref?.();
-      this.pending.set(id7, { method, resolve: resolve12, reject, timer: timer2 });
+      this.pending.set(id7, { method, resolve: resolve13, reject, timer: timer2 });
     });
     try {
       this.write({ id: id7, method, params });
@@ -101173,13 +101277,13 @@ var CodexAppServerClient = class {
     const existing = this.terminatingChildren.get(child);
     if (existing !== void 0) return existing;
     const exitPromise = this.childExitPromises.get(child);
-    const termination = new Promise((resolve12) => {
+    const termination = new Promise((resolve13) => {
       let finished = false;
       const finish = () => {
         if (finished) return;
         finished = true;
         clearTimeout(timer2);
-        resolve12();
+        resolve13();
       };
       const timer2 = setTimeout(() => {
         if (!this.hasChildExited(child)) {
@@ -101389,6 +101493,94 @@ function isThreadMutation(method) {
 function threadIdFromParams(params) {
   return typeof params.threadId === "string" ? params.threadId : void 0;
 }
+
+// packages/plugin/src/codex/config-watcher.ts
+import { createHash as createHash7 } from "node:crypto";
+import { readFileSync as readFileSync2, statSync as statSync3 } from "node:fs";
+import { homedir as homedir3 } from "node:os";
+import { isAbsolute as isAbsolute4, join as join8, resolve as resolve5 } from "node:path";
+function resolveCodexHome(env = process.env, home = homedir3()) {
+  const configured = env.CODEX_HOME?.trim();
+  return configured !== void 0 && configured.length > 0 ? resolve5(configured) : join8(home, ".codex");
+}
+function codexModelCatalogPath(configText, home) {
+  const match = /^\s*model_catalog_json\s*=\s*(?:"([^"]+)"|'([^']+)')/m.exec(configText);
+  const value = match?.[1] ?? match?.[2];
+  if (value === void 0 || value.length === 0) return void 0;
+  return isAbsolute4(value) ? value : resolve5(home, value);
+}
+function readCodexConfigSignature(home) {
+  const configPath = join8(home, "config.toml");
+  let text = "";
+  try {
+    text = readFileSync2(configPath, "utf8");
+  } catch {
+    text = "";
+  }
+  const config2 = createHash7("sha256").update(text).digest("hex");
+  const catalogPath = codexModelCatalogPath(text, home);
+  let catalog = "absent";
+  if (catalogPath !== void 0) {
+    try {
+      const info = statSync3(catalogPath);
+      catalog = `${catalogPath}:${info.mtimeMs}:${info.size}`;
+    } catch {
+      catalog = `${catalogPath}:missing`;
+    }
+  }
+  return { config: config2, catalog };
+}
+var SIGNATURES_EQUAL = (left, right) => left.config === right.config && left.catalog === right.catalog;
+var CodexConfigWatcher = class {
+  constructor(onChange, options = {}) {
+    this.onChange = onChange;
+    this.home = options.home ?? resolveCodexHome();
+    this.pollIntervalMs = options.pollIntervalMs ?? 3e3;
+    this.debounceMs = options.debounceMs ?? 1500;
+    this.read = options.read ?? readCodexConfigSignature;
+  }
+  home;
+  pollIntervalMs;
+  debounceMs;
+  read;
+  signature;
+  pollTimer;
+  notifyTimer;
+  disposed = false;
+  start() {
+    if (this.disposed || this.pollTimer !== void 0) return;
+    this.signature = this.safeRead();
+    this.pollTimer = setInterval(() => this.check(), this.pollIntervalMs);
+    this.pollTimer.unref?.();
+  }
+  stop() {
+    this.disposed = true;
+    if (this.pollTimer !== void 0) clearInterval(this.pollTimer);
+    this.pollTimer = void 0;
+    if (this.notifyTimer !== void 0) clearTimeout(this.notifyTimer);
+    this.notifyTimer = void 0;
+  }
+  /** Compare once; exposed so tests and maintenance commands do not wait for the interval. */
+  check() {
+    if (this.disposed) return;
+    const next = this.safeRead();
+    if (this.signature !== void 0 && SIGNATURES_EQUAL(this.signature, next)) return;
+    this.signature = next;
+    if (this.notifyTimer !== void 0) clearTimeout(this.notifyTimer);
+    this.notifyTimer = setTimeout(() => {
+      this.notifyTimer = void 0;
+      if (!this.disposed) this.onChange();
+    }, this.debounceMs);
+    this.notifyTimer.unref?.();
+  }
+  safeRead() {
+    try {
+      return this.read(this.home);
+    } catch {
+      return { config: "unreadable", catalog: "unreadable" };
+    }
+  }
+};
 
 // packages/plugin/src/compact-bot-round.ts
 var HEADER = '{"replies"';
@@ -102321,9 +102513,9 @@ var CodexThreadLifecycle = class {
   async unload(threadId, state2) {
     let timer2;
     let onClosed;
-    const closed = new Promise((resolve12, reject) => {
-      onClosed = resolve12;
-      state2.closed = resolve12;
+    const closed = new Promise((resolve13, reject) => {
+      onClosed = resolve13;
+      state2.closed = resolve13;
       timer2 = setTimeout(() => reject(new RpcError("CODEX_THREAD_CLOSING", "The CodeX thread is still closing. Please retry shortly.")), this.closeTimeoutMs);
       timer2.unref?.();
     });
@@ -102423,6 +102615,9 @@ var CodexRemoteDomain = class {
   pendingRequestThreads = /* @__PURE__ */ new Map();
   approvalExpiryTimer;
   restartTimer;
+  configWatcher;
+  pendingConfigRestart = false;
+  configRestartPromise;
   restartAttempt = 0;
   lastOnDemandRecoveryAt = 0;
   available = false;
@@ -102470,6 +102665,7 @@ var CodexRemoteDomain = class {
     try {
       this.state = "starting";
       await this.launchAppServer(generation);
+      this.startConfigWatcher();
     } catch (error62) {
       if (this.closed || generation !== this.lifecycleGeneration) return;
       this.available = false;
@@ -102979,6 +103175,7 @@ var CodexRemoteDomain = class {
   async reconfigure(config2) {
     if (this.closed) throw new RpcError("CODEX_CLOSED", "The Codex Remote domain is closed.");
     if (JSON.stringify(this.config) === JSON.stringify(config2)) return;
+    this.stopConfigWatcher();
     this.reconfigureDepth += 1;
     try {
       this.config = config2;
@@ -103027,6 +103224,8 @@ var CodexRemoteDomain = class {
   async close() {
     if (this.closed) return;
     this.closed = true;
+    this.stopConfigWatcher();
+    this.pendingConfigRestart = false;
     this.lifecycleGeneration += 1;
     this.available = false;
     this.threadLifecycle.reset();
@@ -103061,6 +103260,70 @@ var CodexRemoteDomain = class {
     this.unsubscribeUnavailable = void 0;
     await this.appServer?.close();
     this.appServer = void 0;
+  }
+  /**
+   * Codex reads config.toml (model, provider, model_catalog_json) once per
+   * process. cc-switch and editors rewrite it outside this process, so a
+   * running App Server keeps serving the old model to Remote clients until it
+   * is restarted. Poll instead of fs.watch: those rewrites are atomic renames.
+   */
+  startConfigWatcher() {
+    if (process.env.DSH_REMOTE_CODEX_CONFIG_WATCH === "0") return;
+    this.stopConfigWatcher();
+    if (this.closed || !this.config.enabled) return;
+    const watcher = new CodexConfigWatcher(() => this.handleCodexConfigChanged(), {
+      home: resolveCodexHome()
+    });
+    this.configWatcher = watcher;
+    watcher.start();
+  }
+  stopConfigWatcher() {
+    this.configWatcher?.stop();
+    this.configWatcher = void 0;
+  }
+  handleCodexConfigChanged() {
+    if (this.closed || !this.config.enabled) return;
+    this.logger.info("Codex configuration changed on disk");
+    this.pendingConfigRestart = true;
+    this.applyPendingConfigRestart();
+  }
+  applyPendingConfigRestart() {
+    if (!this.pendingConfigRestart || this.closed || !this.config.enabled) return;
+    if (this.configRestartPromise !== void 0 || this.startPromise !== void 0) return;
+    if (this.reconfigureDepth > 0) return;
+    if (this.turnOwners.size > 0 || this.approvals.size > 0) return;
+    this.pendingConfigRestart = false;
+    this.configRestartPromise = this.restartForConfigChange().catch((error62) => {
+      this.logger.warn("Codex App Server config restart failed", { code: errorCode2(error62) });
+    }).finally(() => {
+      this.configRestartPromise = void 0;
+      if (this.pendingConfigRestart) this.applyPendingConfigRestart();
+    });
+  }
+  async restartForConfigChange() {
+    if (this.closed) return;
+    this.lifecycleGeneration += 1;
+    const generation = this.lifecycleGeneration;
+    this.available = false;
+    this.state = "restarting";
+    this.unavailableCode = void 0;
+    this.threadLifecycle.reset();
+    this.peerThreads.clear();
+    this.threadGoals.clear();
+    await Promise.all([...this.peers.values()].map((peer) => peer.failStreams("failed")));
+    if (this.closed || generation !== this.lifecycleGeneration) return;
+    this.permissionPresets.clear();
+    this.recentFrames.clear();
+    this.knownThreadPromises.clear();
+    this.clearAllTurnWatchdogs();
+    this.turnOwners.clear();
+    this.attention?.onBackendCleared("codex");
+    await this.disposeAppServer(this.appServer);
+    if (this.closed || generation !== this.lifecycleGeneration) return;
+    this.inboundChains.clear();
+    this.pendingRequestThreads.clear();
+    this.logger.info("Codex App Server restarting for configuration change");
+    await this.startOnce();
   }
   async launchAppServer(generation = this.lifecycleGeneration) {
     let lastError;
@@ -103241,6 +103504,7 @@ var CodexRemoteDomain = class {
           ...errorMessage === void 0 ? {} : { summary: errorMessage }
         });
       }
+      this.applyPendingConfigRestart();
     }
     if (message.method === "thread/status/changed" && threadId !== void 0 && isTerminalThreadStatus(message.params)) {
       const wasActive = this.turnOwners.has(threadId) || this.threadLifecycle.isActive(threadId);
@@ -103256,6 +103520,7 @@ var CodexRemoteDomain = class {
           this.attention?.onSessionCompleted({ ...this.attentionSessionInfo(threadId), failed: true });
         }
       }
+      this.applyPendingConfigRestart();
     }
     if (message.method === "turn/started" && threadId !== void 0) {
       this.threadLifecycle.active(threadId, true);
@@ -104091,7 +104356,7 @@ var CodexRemoteDomain = class {
           ...cursor3 === void 0 ? {} : { cursor: cursor3 }
         }));
         for (const project2 of result.data) {
-          const projectRoots = project2.roots.map((root2) => root2.path).filter((path) => isAbsolute4(path));
+          const projectRoots = project2.roots.map((root2) => root2.path).filter((path) => isAbsolute5(path));
           if (projectRoots.length === 0) continue;
           projectIds.add(project2.id);
           roots.push(...projectRoots);
@@ -104120,7 +104385,7 @@ var CodexRemoteDomain = class {
       }
     }
     for (const workspace2 of deriveCodexCwdWorkspaces(threads)) {
-      if (isAbsolute4(workspace2.path)) roots.push(workspace2.path);
+      if (isAbsolute5(workspace2.path)) roots.push(workspace2.path);
     }
     return { projectIds, roots };
   }
@@ -104144,11 +104409,11 @@ var CodexRemoteDomain = class {
     return void 0;
   }
   async requireCodexWorkspacePath(path) {
-    if (!isAbsolute4(path)) {
+    if (!isAbsolute5(path)) {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
     const paths = await this.listCodexWorkspacePaths();
-    const lexicalCandidate = resolve5(path);
+    const lexicalCandidate = resolve6(path);
     let candidate;
     try {
       candidate = await realpath3(path);
@@ -104158,7 +104423,7 @@ var CodexRemoteDomain = class {
     }
     for (const root2 of paths.values()) {
       try {
-        if (!containsCodexPath(resolve5(root2), lexicalCandidate)) continue;
+        if (!containsCodexPath(resolve6(root2), lexicalCandidate)) continue;
         const canonicalRoot = await realpath3(root2);
         if (containsCodexPath(canonicalRoot, candidate)) return lexicalCandidate;
       } catch {
@@ -104167,11 +104432,11 @@ var CodexRemoteDomain = class {
     throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
   }
   async requireNewCodexProjectPath(path) {
-    if (!isAbsolute4(path)) {
+    if (!isAbsolute5(path)) {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX project directory must be an existing absolute directory.");
     }
     try {
-      const canonical = await realpath3(resolve5(path));
+      const canonical = await realpath3(resolve6(path));
       if (!(await stat4(canonical)).isDirectory()) throw new Error("not a directory");
       return canonical;
     } catch {
@@ -104186,7 +104451,7 @@ var CodexRemoteDomain = class {
     }
     const entries = [];
     for (const row of rows) {
-      const child = resolve5(target3.path, row.name);
+      const child = resolve6(target3.path, row.name);
       let directory = row.isDirectory();
       if (!directory && row.isSymbolicLink()) {
         directory = await stat4(child).then((value) => value.isDirectory()).catch(() => false);
@@ -104215,11 +104480,11 @@ var CodexRemoteDomain = class {
     };
   }
   async resolveCodexDirectory(path) {
-    if (!isAbsolute4(path)) {
+    if (!isAbsolute5(path)) {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
     const authority = await this.readWorkspaceAuthority();
-    const lexicalCandidate = resolve5(path);
+    const lexicalCandidate = resolve6(path);
     let canonicalCandidate;
     try {
       canonicalCandidate = await realpath3(path);
@@ -104229,7 +104494,7 @@ var CodexRemoteDomain = class {
     }
     for (const root2 of authority.roots) {
       try {
-        const lexicalRoot = resolve5(root2);
+        const lexicalRoot = resolve6(root2);
         if (!containsCodexPath(lexicalRoot, lexicalCandidate)) continue;
         const canonicalRoot = await realpath3(root2);
         if (containsCodexPath(canonicalRoot, canonicalCandidate)) {
@@ -104272,7 +104537,7 @@ function findImageBlock(value, attachmentId) {
   }
   return void 0;
 }
-function codexBinaryCandidates(configured, hostPlatform = process.platform, userHome = homedir3()) {
+function codexBinaryCandidates(configured, hostPlatform = process.platform, userHome = homedir4()) {
   if (configured !== "codex") return [configured];
   if (hostPlatform === "darwin") return macOSCodexBinaryCandidates(userHome);
   if (hostPlatform === "win32") {
@@ -104283,15 +104548,15 @@ function codexBinaryCandidates(configured, hostPlatform = process.platform, user
 function macOSCodexBinaryCandidates(userHome) {
   const bundledCandidates = [
     "/Applications/ChatGPT.app",
-    join8(userHome, "Applications", "ChatGPT.app")
+    join9(userHome, "Applications", "ChatGPT.app")
   ].flatMap((chatGptApp) => {
-    const codexCli = join8(chatGptApp, "Contents", "Resources", "codex-cli");
+    const codexCli = join9(chatGptApp, "Contents", "Resources", "codex-cli");
     try {
-      const manifest = JSON.parse(readFileSync2(join8(codexCli, "codex-package.json"), "utf8"));
+      const manifest = JSON.parse(readFileSync3(join9(codexCli, "codex-package.json"), "utf8"));
       if (!isRecord14(manifest) || typeof manifest.entrypoint !== "string" || manifest.entrypoint.length === 0) {
         return [];
       }
-      const candidate = join8(codexCli, manifest.entrypoint);
+      const candidate = join9(codexCli, manifest.entrypoint);
       if (!existsSync2(candidate)) return [];
       accessSync(candidate, constants4.X_OK);
       return [candidate];
@@ -104302,17 +104567,17 @@ function macOSCodexBinaryCandidates(userHome) {
   return [.../* @__PURE__ */ new Set([
     ...bundledCandidates,
     "/Applications/ChatGPT.app/Contents/Resources/codex",
-    join8(userHome, "Applications", "ChatGPT.app", "Contents", "Resources", "codex"),
+    join9(userHome, "Applications", "ChatGPT.app", "Contents", "Resources", "codex"),
     "codex"
   ])];
 }
 function windowsBundledCodexCandidates(userHome) {
-  const localAppData = process.env.LOCALAPPDATA ?? join8(userHome, "AppData", "Local");
-  const binRoot = join8(localAppData, "OpenAI", "Codex", "bin");
+  const localAppData = process.env.LOCALAPPDATA ?? join9(userHome, "AppData", "Local");
+  const binRoot = join9(localAppData, "OpenAI", "Codex", "bin");
   try {
-    return readdirSync2(binRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => join8(binRoot, entry.name, "codex.exe")).filter((candidate) => existsSync2(candidate)).map((candidate) => {
+    return readdirSync2(binRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => join9(binRoot, entry.name, "codex.exe")).filter((candidate) => existsSync2(candidate)).map((candidate) => {
       try {
-        return { candidate, mtime: statSync3(candidate).mtimeMs };
+        return { candidate, mtime: statSync4(candidate).mtimeMs };
       } catch {
         return { candidate, mtime: 0 };
       }
@@ -104390,7 +104655,7 @@ function sanitizeProject(value) {
   if (!isRecord14(value) || typeof value.id !== "string" || typeof value.name !== "string") return void 0;
   const roots = Array.isArray(value.roots) ? value.roots.flatMap((root2) => {
     const path = isRecord14(root2) && typeof root2.path === "string" && root2.path.length > 0 ? root2.path : void 0;
-    return path === void 0 || !isAbsolute4(path) ? [] : [{ path }];
+    return path === void 0 || !isAbsolute5(path) ? [] : [{ path }];
   }) : [];
   if (roots.length === 0) return void 0;
   return {
@@ -104439,7 +104704,7 @@ function codexDirectoryCrumbs(root2, path) {
   if (remainder === "") return crumbs2;
   let current = root2;
   for (const segment of remainder.split(/[\\/]+/u).filter(Boolean)) {
-    current = resolve5(current, segment);
+    current = resolve6(current, segment);
     crumbs2.push({ name: segment, path: current, hidden: false });
   }
   return crumbs2;
@@ -105063,7 +105328,7 @@ var AcpStdioJsonRpcChannel = class {
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
-    const result = new Promise((resolve12, reject) => {
+    const result = new Promise((resolve13, reject) => {
       const timer2 = setTimeout(() => {
         this.pending.delete(id7);
         reject(this.options.createError(
@@ -105072,7 +105337,7 @@ var AcpStdioJsonRpcChannel = class {
         ));
       }, timeoutMs);
       timer2.unref?.();
-      this.pending.set(id7, { resolve: resolve12, reject, timer: timer2 });
+      this.pending.set(id7, { resolve: resolve13, reject, timer: timer2 });
     });
     try {
       this.write({ jsonrpc: "2.0", id: id7, method, params });
@@ -105381,15 +105646,15 @@ var CursorAcpClient = class {
     const child = this.process;
     this.process = void 0;
     if (child === void 0 || child.exitCode !== null || child.killed) return;
-    await new Promise((resolve12) => {
+    await new Promise((resolve13) => {
       const timer2 = setTimeout(() => {
         child.kill("SIGKILL");
-        resolve12();
+        resolve13();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve12();
+        resolve13();
       });
       child.kill("SIGTERM");
     });
@@ -106241,7 +106506,7 @@ var IsolatedAcpClient = class {
 
 // packages/plugin/src/workspace-bridge.ts
 import { realpath as realpath4, lstat as lstat6, readdir as readdir4, open as open6, stat as stat5, watch } from "node:fs/promises";
-import { isAbsolute as isAbsolute6, join as join10, parse as parse4, relative as relative3, resolve as resolve6, sep as sep3 } from "node:path";
+import { isAbsolute as isAbsolute7, join as join11, parse as parse4, relative as relative3, resolve as resolve7, sep as sep3 } from "node:path";
 
 // packages/plugin/src/remote-terminal-controller.ts
 var import_headless = __toESM(require_xterm_headless(), 1);
@@ -106252,7 +106517,7 @@ import { spawn as spawn4 } from "node:child_process";
 import { access as access2 } from "node:fs/promises";
 import { constants as constants5 } from "node:fs";
 import { userInfo } from "node:os";
-import { delimiter as delimiter2, isAbsolute as isAbsolute5, join as join9 } from "node:path";
+import { delimiter as delimiter2, isAbsolute as isAbsolute6, join as join10 } from "node:path";
 import { PassThrough } from "node:stream";
 function profile(path) {
   const name2 = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
@@ -106262,7 +106527,7 @@ function profile(path) {
 async function localExecutable(file2, _env, signal) {
   signal?.throwIfAborted();
   const extensions = process.platform === "win32" && !/\.[^\\/]+$/.test(file2) ? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";") : [""];
-  const paths = isAbsolute5(file2) ? [file2] : (process.env.PATH ?? "").split(delimiter2).filter(Boolean).map((dir) => join9(dir, file2));
+  const paths = isAbsolute6(file2) ? [file2] : (process.env.PATH ?? "").split(delimiter2).filter(Boolean).map((dir) => join10(dir, file2));
   for (const path of paths) for (const extension2 of extensions) {
     try {
       await access2(path + extension2, process.platform === "win32" ? constants5.F_OK : constants5.X_OK);
@@ -106281,14 +106546,14 @@ async function discoverTerminalShells(provider, signal = new AbortController().s
     platform: process.platform === "win32" ? "windows" : "posix",
     defaultShell: process.platform === "win32" ? process.env.ComSpec : process.env.SHELL || userInfo().shell || void 0
   } : await provider.terminalEnvironment(signal);
-  const resolve12 = provider?.resolveExecutable?.bind(provider) ?? localExecutable;
+  const resolve13 = provider?.resolveExecutable?.bind(provider) ?? localExecutable;
   const preferred = profile(environment.defaultShell || (environment.platform === "windows" ? "cmd.exe" : "/bin/sh"));
-  preferred.path = await resolve12(preferred.path, void 0, signal);
+  preferred.path = await resolve13(preferred.path, void 0, signal);
   if (provider && !provider.terminalEnvironment) return [preferred];
   const candidates = ["zsh", "bash", "fish", "pwsh", "powershell", "cmd"];
   const found = await Promise.all(candidates.map(async (file2) => {
     try {
-      return { ...profile(file2), path: await resolve12(file2, void 0, signal) };
+      return { ...profile(file2), path: await resolve13(file2, void 0, signal) };
     } catch (error62) {
       if (error62 instanceof RpcError && error62.code === "TERMINAL_SHELL_UNAVAILABLE" || error62 instanceof Error && error62.name === "SubprocessExecutableNotFoundError") return void 0;
       throw error62;
@@ -106315,14 +106580,14 @@ function pipeTerminalSpawner() {
     output2.setEncoding("utf8");
     child.stdout.pipe(output2, { end: false });
     child.stderr.pipe(output2, { end: false });
-    const completed = new Promise((resolve12, reject) => {
+    const completed = new Promise((resolve13, reject) => {
       child.once("error", (error62) => {
         output2.destroy();
         reject(error62);
       });
       child.once("close", (exitCode) => {
         output2.end();
-        resolve12({ exitCode });
+        resolve13({ exitCode });
       });
     });
     void completed.catch(() => void 0);
@@ -106331,8 +106596,8 @@ function pipeTerminalSpawner() {
     };
     spec.signal.addEventListener("abort", abort, { once: true });
     try {
-      await new Promise((resolve12, reject) => {
-        child.once("spawn", resolve12);
+      await new Promise((resolve13, reject) => {
+        child.once("spawn", resolve13);
         child.once("error", reject);
       });
       spec.signal.throwIfAborted();
@@ -106445,8 +106710,8 @@ var TerminalFollower = class {
           this.bytes -= next.bytes;
           yield next.value;
         } else if (this.finished) break;
-        else await new Promise((resolve12) => {
-          this.wake = resolve12;
+        else await new Promise((resolve13) => {
+          this.wake = resolve13;
         });
       }
       if (this.failure) throw this.failure;
@@ -106529,7 +106794,7 @@ var OwnedTerminal = class {
           start = end;
           await this.enqueue(async () => {
             if (this.disposed) return;
-            await new Promise((resolve12) => this.screen.write(data2, resolve12));
+            await new Promise((resolve13) => this.screen.write(data2, resolve13));
             this.sequence++;
             this.emit({ type: "output", sequence: this.sequence, data: data2 });
           });
@@ -106775,8 +107040,8 @@ var RemoteTerminalController = class {
           dirty = false;
           yield this.roster(sessionId);
         } else {
-          await new Promise((resolve12) => {
-            wake = resolve12;
+          await new Promise((resolve13) => {
+            wake = resolve13;
           });
           wake = void 0;
         }
@@ -106899,7 +107164,7 @@ var AsyncQueue = class {
     const value = this.values.shift();
     if (value !== void 0) return Promise.resolve({ done: false, value });
     if (this.ended) return Promise.resolve({ done: true, value: void 0 });
-    return new Promise((resolve12) => this.waiters.push(resolve12));
+    return new Promise((resolve13) => this.waiters.push(resolve13));
   }
   [Symbol.asyncIterator]() {
     return this;
@@ -106968,7 +107233,7 @@ var WorkspaceBridge = class {
         const entries = await readdir4(target3, { withFileTypes: true });
         const result = [];
         for (const entry of entries.slice(0, 500)) {
-          const item = join10(target3, entry.name);
+          const item = join11(target3, entry.name);
           const info2 = await lstat6(item);
           if (info2.isSymbolicLink()) continue;
           result.push({ name: entry.name, type: info2.isDirectory() ? "directory" : info2.isFile() ? "file" : "other", ...info2.isFile() ? { size: info2.size } : {} });
@@ -107075,7 +107340,7 @@ var WorkspaceBridge = class {
     }
   }
   async safePath(root2, path, directory) {
-    const candidate = isAbsolute6(path) ? resolve6(path) : resolve6(root2, path);
+    const candidate = isAbsolute7(path) ? resolve7(path) : resolve7(root2, path);
     if (process.platform === "win32") {
       const rootDrive = parse4(root2).root.toLowerCase();
       const candDrive = parse4(candidate).root.toLowerCase();
@@ -107093,7 +107358,7 @@ var WorkspaceBridge = class {
       const parts = rel.split(sep3).filter((p) => p.length > 0 && p !== ".");
       let currentPath = root2;
       for (let i = 0; i < parts.length - 1; i++) {
-        currentPath = join10(currentPath, parts[i]);
+        currentPath = join11(currentPath, parts[i]);
         if (isPathOutside2(relative3(root2, currentPath))) {
           throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
         }
@@ -107133,7 +107398,7 @@ var WorkspaceBridge = class {
   }
 };
 function isPathOutside2(rel) {
-  if (rel === ".." || isAbsolute6(rel)) return true;
+  if (rel === ".." || isAbsolute7(rel)) return true;
   if (process.platform === "win32") {
     return rel.startsWith("..\\") || rel.startsWith("../");
   }
@@ -107308,8 +107573,8 @@ var AcpWorkspaceTools = class {
 // packages/plugin/src/acp/gateway.ts
 import { randomUUID as randomUUID16 } from "node:crypto";
 import { readdir as readdir5, realpath as realpath7, stat as stat6 } from "node:fs/promises";
-import { homedir as homedir6 } from "node:os";
-import { basename as basename8, isAbsolute as isAbsolute8, join as join15, relative as relative5, resolve as resolve8 } from "node:path";
+import { homedir as homedir7 } from "node:os";
+import { basename as basename8, isAbsolute as isAbsolute9, join as join16, relative as relative5, resolve as resolve9 } from "node:path";
 
 // packages/plugin/src/acp/adapters/claude-process.ts
 import { Buffer as Buffer8 } from "node:buffer";
@@ -107904,13 +108169,13 @@ var KimiAcpClient = class extends ClaudeAcpClient {
 function raceAbortSignal(promise2, signal) {
   if (!signal) return promise2;
   if (signal.aborted) return Promise.reject(abortReasonError(signal));
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve13, reject) => {
     const onAbort = () => reject(abortReasonError(signal));
     signal.addEventListener("abort", onAbort, { once: true });
     promise2.then(
       (value) => {
         signal.removeEventListener("abort", onAbort);
-        resolve12(value);
+        resolve13(value);
       },
       (error62) => {
         signal.removeEventListener("abort", onAbort);
@@ -107996,14 +108261,14 @@ function agySelectionArgs(catalog, modelId, effort) {
 // packages/plugin/src/acp/adapters/antigravity/image-store.ts
 import { promises as fs, realpathSync as realpathSync2, constants as constants6 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join as join11, basename as basename7 } from "node:path";
-import { createHash as createHash7, randomUUID as randomUUID15 } from "node:crypto";
+import { join as join12, basename as basename7 } from "node:path";
+import { createHash as createHash8, randomUUID as randomUUID15 } from "node:crypto";
 var EXTENSIONS = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
 var IMAGE_NAME = /^[0-9a-f-]{36}\.(png|jpg|webp|gif)$/;
 var TTL = 24 * 60 * 60 * 1e3;
-var AGY_IMAGE_ROOT = join11(realpathSync2(tmpdir()), `dsh-remote-agy-images-${process.getuid?.() ?? "user"}`);
+var AGY_IMAGE_ROOT = join12(realpathSync2(tmpdir()), `dsh-remote-agy-images-${process.getuid?.() ?? "user"}`);
 var stagingChain = Promise.resolve();
-var sessionFolder = (sessionId) => createHash7("sha256").update(sessionId).digest("hex");
+var sessionFolder = (sessionId) => createHash8("sha256").update(sessionId).digest("hex");
 async function privateDirectory(path) {
   await fs.mkdir(path, { recursive: true, mode: 448 });
   const info = await fs.lstat(path);
@@ -108023,12 +108288,12 @@ async function stageImages(sessionId, images, root2) {
   let total = 0;
   for (const entry of await fs.readdir(root2)) {
     if (!/^[0-9a-f]{64}$/.test(entry)) continue;
-    const dir = join11(root2, entry);
+    const dir = join12(root2, entry);
     const info = await fs.lstat(dir);
     if (!info.isDirectory() || info.isSymbolicLink()) continue;
     for (const name2 of await fs.readdir(dir)) {
       if (!IMAGE_NAME.test(name2)) continue;
-      const path = join11(dir, name2);
+      const path = join12(dir, name2);
       const file2 = await fs.lstat(path);
       if (!file2.isFile() || file2.isSymbolicLink()) continue;
       if (Date.now() - file2.mtimeMs > TTL) await fs.unlink(path);
@@ -108037,12 +108302,12 @@ async function stageImages(sessionId, images, root2) {
   }
   const parsed = images.map(parseAcpImage);
   if (total + parsed.reduce((sum, image) => sum + imageByteLength(image.data), 0) > 512 * 1024 * 1024) throw new Error("AGY temporary image cache is full.");
-  const directory = join11(root2, sessionFolder(sessionId));
+  const directory = join12(root2, sessionFolder(sessionId));
   await privateDirectory(directory);
   const paths = [];
   try {
     for (const image of parsed) {
-      const path = join11(directory, `${randomUUID15()}.${EXTENSIONS[image.mimeType]}`);
+      const path = join12(directory, `${randomUUID15()}.${EXTENSIONS[image.mimeType]}`);
       await fs.writeFile(path, Buffer.from(image.data, "base64"), { flag: "wx", mode: 384 });
       paths.push(path);
     }
@@ -108074,10 +108339,10 @@ function agyImageReferences(text) {
 }
 async function readAgyImage(sessionId, path, root2 = AGY_IMAGE_ROOT) {
   const name2 = basename7(path);
-  if (!IMAGE_NAME.test(name2) || path !== join11(root2, sessionFolder(sessionId), name2)) return void 0;
+  if (!IMAGE_NAME.test(name2) || path !== join12(root2, sessionFolder(sessionId), name2)) return void 0;
   try {
     await privateDirectory(root2);
-    await privateDirectory(join11(root2, sessionFolder(sessionId)));
+    await privateDirectory(join12(root2, sessionFolder(sessionId)));
     const info = await fs.lstat(path);
     if (!info.isFile() || info.isSymbolicLink() || info.size > 8 * 1024 * 1024 || Date.now() - info.mtimeMs > TTL) return void 0;
     const file2 = await fs.open(path, constants6.O_RDONLY | (constants6.O_NOFOLLOW ?? 0));
@@ -108101,18 +108366,18 @@ import { existsSync as existsSync3 } from "node:fs";
 
 // packages/plugin/src/acp/adapters/antigravity/transcript-watcher.ts
 import { promises as fs2 } from "node:fs";
-import { join as join12 } from "node:path";
+import { join as join13 } from "node:path";
 import { EventEmitter as EventEmitter2 } from "node:events";
-import { homedir as homedir4 } from "node:os";
+import { homedir as homedir5 } from "node:os";
 import { StringDecoder } from "node:string_decoder";
 var TranscriptWatcher = class extends EventEmitter2 {
-  constructor(conversationId, baseDir = join12(homedir4(), ".gemini/antigravity-cli/brain")) {
+  constructor(conversationId, baseDir = join13(homedir5(), ".gemini/antigravity-cli/brain")) {
     super();
     this.conversationId = conversationId;
     this.baseDir = baseDir;
-    const brainDir = join12(this.baseDir, conversationId, ".system_generated/logs");
-    this.transcriptPath = join12(brainDir, "transcript.jsonl");
-    this.transcriptFullPath = join12(brainDir, "transcript_full.jsonl");
+    const brainDir = join13(this.baseDir, conversationId, ".system_generated/logs");
+    this.transcriptPath = join13(brainDir, "transcript.jsonl");
+    this.transcriptFullPath = join13(brainDir, "transcript_full.jsonl");
   }
   offset = 0;
   lineRemainder = "";
@@ -108582,7 +108847,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
   }
   async stopChildProcess(child) {
     if (child.exitCode !== null || child.signalCode !== null || child.killed) return;
-    await new Promise((resolve12) => {
+    await new Promise((resolve13) => {
       let settled = false;
       const finish = () => {
         if (settled) return;
@@ -108590,7 +108855,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         clearTimeout(sigkillTimer);
         clearTimeout(fallbackTimer);
         child.removeListener("exit", onExit);
-        resolve12();
+        resolve13();
       };
       const onExit = () => finish();
       const sigkillTimer = setTimeout(() => {
@@ -108627,15 +108892,15 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       await this.stopPending;
       return;
     }
-    await Promise.all([this.stopPending, new Promise((resolve12) => {
+    await Promise.all([this.stopPending, new Promise((resolve13) => {
       const timer2 = setTimeout(() => {
         child.kill("SIGKILL");
-        resolve12();
+        resolve13();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve12();
+        resolve13();
       });
       child.kill("SIGTERM");
     })]);
@@ -108676,7 +108941,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     let streamFailure;
     let initResolved = false;
     let rejectInit;
-    const initPromise = new Promise((resolve12, reject) => {
+    const initPromise = new Promise((resolve13, reject) => {
       rejectInit = reject;
       const timer2 = setTimeout(() => {
         if (!initResolved) {
@@ -108694,7 +108959,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
               this.activeConversationId = conversationId;
               this.attachWatcher(conversationId);
             }
-            resolve12();
+            resolve13();
           }
         });
       };
@@ -108780,7 +109045,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     }
     const selected = this.selections.get(sessionId);
     if (selected) this.emitNotification("session/update", { sessionId, update: { sessionUpdate: "model_selection", selected } });
-    return new Promise((resolve12, reject) => {
+    return new Promise((resolve13, reject) => {
       const timer2 = setTimeout(() => {
         if (this.currentPromptPending) {
           this.currentPromptPending = void 0;
@@ -108788,7 +109053,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         }
       }, timeoutMs);
       timer2.unref?.();
-      this.currentPromptPending = { sessionId, resolve: resolve12, reject, timer: timer2 };
+      this.currentPromptPending = { sessionId, resolve: resolve13, reject, timer: timer2 };
       const payload = {
         event: "user",
         message: { content: promptText }
@@ -109157,12 +109422,12 @@ function isNativeRecord(value) {
 }
 async function opencodeLoopbackPort() {
   const server = createServer3();
-  await new Promise((resolve12, reject) => {
+  await new Promise((resolve13, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve12());
+    server.listen(0, "127.0.0.1", () => resolve13());
   });
   const address2 = server.address();
-  await new Promise((resolve12, reject) => server.close((error62) => error62 ? reject(error62) : resolve12()));
+  await new Promise((resolve13, reject) => server.close((error62) => error62 ? reject(error62) : resolve13()));
   if (!address2 || typeof address2 === "string") throw unavailable();
   return address2.port;
 }
@@ -109622,15 +109887,15 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     const history2 = this.historyStop?.();
     const child = this.process;
     this.process = void 0;
-    const childExit = child === void 0 || child.exitCode !== null || child.killed ? Promise.resolve() : new Promise((resolve12) => {
+    const childExit = child === void 0 || child.exitCode !== null || child.killed ? Promise.resolve() : new Promise((resolve13) => {
       const timer2 = setTimeout(() => {
         child.kill("SIGKILL");
-        resolve12();
+        resolve13();
       }, 2e3);
       timer2.unref?.();
       child.once("exit", () => {
         clearTimeout(timer2);
-        resolve12();
+        resolve13();
       });
       child.kill("SIGTERM");
     });
@@ -109857,9 +110122,9 @@ function isRecord22(value) {
 // packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts
 import { Buffer as Buffer11 } from "node:buffer";
 import { promises as fs3 } from "node:fs";
-import { isAbsolute as isAbsolute7, join as join13, relative as relative4, resolve as resolve7, sep as sep4 } from "node:path";
+import { isAbsolute as isAbsolute8, join as join14, relative as relative4, resolve as resolve8, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
-import { homedir as homedir5 } from "node:os";
+import { homedir as homedir6 } from "node:os";
 import { createRequire as createRequire2 } from "node:module";
 var nodeRequire = createRequire2(import.meta.url);
 var FIRST_LINE_CHUNK_BYTES = 4096;
@@ -110135,7 +110400,7 @@ async function loadTranscriptPage(conversationId, sessionId, options = {}) {
   if (options.beforeSeq !== void 0 && options.beforeSeq <= 0) {
     return { events: [], hasMore: false };
   }
-  const baseDir = options.baseDir ?? join13(homedir5(), ".gemini/antigravity-cli/brain");
+  const baseDir = options.baseDir ?? join14(homedir6(), ".gemini/antigravity-cli/brain");
   const rawMaxMessages = options.maxMessages;
   const limit = typeof rawMaxMessages === "number" && Number.isFinite(rawMaxMessages) ? Math.max(1, Math.min(MAX_TRANSCRIPT_PAGE_MESSAGES, Math.floor(rawMaxMessages))) : DEFAULT_TRANSCRIPT_PAGE_MESSAGES;
   const maxPageBytes = options.maxPageBytes ?? MAX_AGENT_ACP_TRANSFER_BYTES;
@@ -110188,7 +110453,7 @@ async function loadTranscriptPage(conversationId, sessionId, options = {}) {
     await handle?.close().catch(() => void 0);
   }
 }
-async function loadTranscriptEvents(conversationId, sessionId, baseDir = join13(homedir5(), ".gemini/antigravity-cli/brain"), options = {}) {
+async function loadTranscriptEvents(conversationId, sessionId, baseDir = join14(homedir6(), ".gemini/antigravity-cli/brain"), options = {}) {
   options.signal?.throwIfAborted();
   const maxBytes2 = options.maxBytes ?? MAX_AGENT_ACP_TRANSFER_BYTES;
   const readImage = options.readImage ?? readAgyImage;
@@ -110276,7 +110541,7 @@ async function querySqliteJson(dbPath, sql, params = []) {
     return [];
   }
 }
-async function discoverAntigravityWorkspaces(dbPath = join13(homedir5(), ".gemini/antigravity-cli/conversation_summaries.db"), baseDir = join13(homedir5(), ".gemini/antigravity-cli/brain")) {
+async function discoverAntigravityWorkspaces(dbPath = join14(homedir6(), ".gemini/antigravity-cli/conversation_summaries.db"), baseDir = join14(homedir6(), ".gemini/antigravity-cli/brain")) {
   try {
     await fs3.stat(dbPath);
   } catch {
@@ -110296,7 +110561,7 @@ async function discoverAntigravityWorkspaces(dbPath = join13(homedir5(), ".gemin
             try {
               const p = fileURLToPath3(u);
               const imageRelative = relative4(AGY_IMAGE_ROOT, p);
-              const imageCache = imageRelative === "" || !isAbsolute7(imageRelative) && imageRelative !== ".." && !imageRelative.startsWith(`..${sep4}`);
+              const imageCache = imageRelative === "" || !isAbsolute8(imageRelative) && imageRelative !== ".." && !imageRelative.startsWith(`..${sep4}`);
               if (!imageCache) paths.add(p);
             } catch {
             }
@@ -110337,8 +110602,8 @@ async function readTranscriptSummary(baseDir, conversationId) {
     return void 0;
   }
 }
-async function discoverAntigravitySessions(workspacePath, limit = 30, baseDir = join13(homedir5(), ".gemini/antigravity-cli/brain"), dbPath = join13(homedir5(), ".gemini/antigravity-cli/conversation_summaries.db")) {
-  const requestedWorkspace = workspacePath.trim() === "" ? void 0 : resolve7(workspacePath);
+async function discoverAntigravitySessions(workspacePath, limit = 30, baseDir = join14(homedir6(), ".gemini/antigravity-cli/brain"), dbPath = join14(homedir6(), ".gemini/antigravity-cli/conversation_summaries.db")) {
+  const requestedWorkspace = workspacePath.trim() === "" ? void 0 : resolve8(workspacePath);
   try {
     await fs3.stat(dbPath);
     const rows = await querySqliteJson(
@@ -110411,7 +110676,7 @@ function workspaceMatches(rawUris, requestedWorkspace) {
     return Array.isArray(uris) && uris.some((uri) => {
       if (typeof uri !== "string") return false;
       try {
-        return resolve7(fileURLToPath3(uri)) === requestedWorkspace;
+        return resolve8(fileURLToPath3(uri)) === requestedWorkspace;
       } catch {
         return false;
       }
@@ -110424,7 +110689,7 @@ async function transcriptPath(baseDir, conversationId) {
   if (!/^[a-zA-Z0-9_-]{1,256}$/.test(conversationId)) return void 0;
   try {
     const root2 = await fs3.realpath(baseDir);
-    const expected = join13(root2, conversationId, ".system_generated", "logs", "transcript.jsonl");
+    const expected = join14(root2, conversationId, ".system_generated", "logs", "transcript.jsonl");
     return await fs3.realpath(expected) === expected ? expected : void 0;
   } catch {
     return void 0;
@@ -110775,7 +111040,7 @@ function safeMethod2(input4) {
 
 // packages/plugin/src/acp/workspace-store.ts
 import { mkdir as mkdir4, readFile as readFile5, rename as rename3, writeFile as writeFile3 } from "node:fs/promises";
-import { dirname as dirname7, join as join14 } from "node:path";
+import { dirname as dirname7, join as join15 } from "node:path";
 var PROTOTYPE_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
 function emptyBackends() {
   return /* @__PURE__ */ Object.create(null);
@@ -110799,7 +111064,7 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
   loadPromise;
   writeChain = Promise.resolve();
   static inDirectory(directory) {
-    return typeof directory === "string" && directory.length > 0 ? new _AcpWorkspaceStore(join14(directory, "acp-state.json")) : new _AcpWorkspaceStore();
+    return typeof directory === "string" && directory.length > 0 ? new _AcpWorkspaceStore(join15(directory, "acp-state.json")) : new _AcpWorkspaceStore();
   }
   async load() {
     if (this.loaded) return;
@@ -113147,7 +113412,7 @@ var AcpRemoteGateway = class {
     return canonical;
   }
   async requireExistingDirectory(path) {
-    if (!isAbsolute8(path)) {
+    if (!isAbsolute9(path)) {
       throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an absolute path.");
     }
     try {
@@ -113163,9 +113428,9 @@ var AcpRemoteGateway = class {
     }
   }
   async listDirectory(path) {
-    const home = homedir6();
-    const target3 = path.trim() === "~" || path.trim() === "" ? home : path.startsWith("~/") ? join15(home, path.slice(2)) : path;
-    const canonical = await this.requireExistingDirectory(isAbsolute8(target3) ? target3 : resolve8(target3));
+    const home = homedir7();
+    const target3 = path.trim() === "~" || path.trim() === "" ? home : path.startsWith("~/") ? join16(home, path.slice(2)) : path;
+    const canonical = await this.requireExistingDirectory(isAbsolute9(target3) ? target3 : resolve9(target3));
     const names = await readdir5(canonical);
     const entries = [];
     let truncated = false;
@@ -113174,7 +113439,7 @@ var AcpRemoteGateway = class {
         truncated = true;
         break;
       }
-      const child = join15(canonical, name2);
+      const child = join16(canonical, name2);
       try {
         const info = await stat6(child);
         if (!info.isDirectory()) continue;
@@ -113316,7 +113581,7 @@ function buildCrumbs(path, home) {
       path: current,
       hidden: false
     });
-    const parent = resolve8(current, "..");
+    const parent = resolve9(current, "..");
     if (parent === current) break;
     if (home !== "" && relative5(home, current) === "" && current !== home) break;
     current = parent;
@@ -113325,31 +113590,31 @@ function buildCrumbs(path, home) {
   return crumbs2;
 }
 function cursorBinaryCandidates(configured) {
-  const userHome = homedir6();
+  const userHome = homedir7();
   if (configured === "agy" || configured === "antigravity") {
     return [
-      join15(userHome, ".local", "bin", "agy"),
+      join16(userHome, ".local", "bin", "agy"),
       "agy"
     ];
   }
   if (configured === "agent" || configured === "cursor") {
     return [
-      join15(userHome, ".local", "bin", "agent"),
+      join16(userHome, ".local", "bin", "agent"),
       "agent"
     ];
   }
   if (configured === "opencode") {
     return [
       // Official installer location (curl -fsSL https://opencode.ai/install | bash).
-      join15(userHome, ".opencode", "bin", "opencode"),
-      join15(userHome, ".local", "bin", "opencode"),
+      join16(userHome, ".opencode", "bin", "opencode"),
+      join16(userHome, ".local", "bin", "opencode"),
       "opencode"
     ];
   }
   if (configured === "kimi") {
     return [
-      join15(userHome, ".kimi-code", "bin", "kimi"),
-      join15(userHome, ".local", "bin", "kimi"),
+      join16(userHome, ".kimi-code", "bin", "kimi"),
+      join16(userHome, ".local", "bin", "kimi"),
       "kimi"
     ];
   }
@@ -113477,9 +113742,9 @@ function acpDetachedBudgetKey(backend, handle) {
 
 // packages/plugin/src/acp/backend-installer.ts
 import { execFile as execFile4, execFileSync as execFileSync2 } from "node:child_process";
-import { existsSync as existsSync4, constants as constants7, accessSync as accessSync2, statSync as statSync4 } from "node:fs";
-import { homedir as homedir7 } from "node:os";
-import { dirname as dirname8, join as join16, posix as posix2, win32 as win323 } from "node:path";
+import { existsSync as existsSync4, constants as constants7, accessSync as accessSync2, statSync as statSync5 } from "node:fs";
+import { homedir as homedir8 } from "node:os";
+import { dirname as dirname8, join as join17, posix as posix2, win32 as win323 } from "node:path";
 import { promisify as promisify5 } from "node:util";
 var execFileAsync2 = promisify5(execFile4);
 var BUILTIN_ACP_SPECS = Object.freeze({
@@ -113542,7 +113807,7 @@ function isBuiltinAcpBackend(id7) {
 function defaultCheckExecutable(candidate, platform3 = process.platform) {
   try {
     if (!existsSync4(candidate)) return false;
-    const stat13 = statSync4(candidate);
+    const stat13 = statSync5(candidate);
     if (!stat13.isFile()) return false;
     if (platform3 === "win32") return isWindowsExecutablePath(candidate);
     accessSync2(candidate, constants7.X_OK);
@@ -113579,7 +113844,7 @@ function candidateBinaryPaths(id7, options = {}) {
   const platform3 = options.platform ?? process.platform;
   const pJoin = platform3 === "win32" ? win323.join : posix2.join;
   const env = options.env ?? process.env;
-  const home = options.homedir ?? homedir7();
+  const home = options.homedir ?? homedir8();
   const localAppData = env.LOCALAPPDATA ?? (platform3 === "win32" ? pJoin(home, "AppData", "Local") : "");
   const appData = env.APPDATA ?? (platform3 === "win32" ? pJoin(home, "AppData", "Roaming") : "");
   const programFiles = env.ProgramFiles ?? (platform3 === "win32" ? "C:\\Program Files" : "");
@@ -113782,8 +114047,8 @@ function findExistingBinary(id7, options = {}) {
 function findNodeNpmCli(nodeExecPath = process.execPath) {
   const nodeDir = dirname8(nodeExecPath);
   const candidates = [
-    join16(nodeDir, "node_modules", "npm", "bin", "npm-cli.js"),
-    join16(nodeDir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
+    join17(nodeDir, "node_modules", "npm", "bin", "npm-cli.js"),
+    join17(nodeDir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
     "D:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js",
     "C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js"
   ];
@@ -113942,6 +114207,12 @@ var PluginControlRuntime = class {
         await this.persistHostControlEnabled(true, { onlyIfChanged: true });
         this.host.reconnectHost();
         return withUpdate(ok3(this.hostOnlyStatus()), this.updates?.snapshot());
+      }
+      if (endpoint === "host.pairing-code") {
+        if (this.host === void 0 || this.host.pairingCode === void 0) {
+          throw new ClientModeError("METHOD_NOT_ALLOWED", "This plugin is not running as a Host.");
+        }
+        return ok3(await this.host.pairingCode());
       }
       if (endpoint === "plugin.update") return ok3(await this.updatePlugin(payload));
       if (endpoint === "status") {
@@ -114688,8 +114959,8 @@ import { basename as basename10, dirname as dirname12 } from "node:path";
 
 // packages/plugin/src/host-log-store.ts
 import { mkdir as mkdir5, open as open7, readFile as readFile6, rename as rename4, rm as rm4, stat as stat7, writeFile as writeFile4 } from "node:fs/promises";
-import { homedir as homedir8 } from "node:os";
-import { dirname as dirname9, join as join17 } from "node:path";
+import { homedir as homedir9 } from "node:os";
+import { dirname as dirname9, join as join18 } from "node:path";
 var DEFAULT_MAX_ENTRIES = 1e3;
 var DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024;
 var DEFAULT_MAX_BACKUPS = 2;
@@ -114697,10 +114968,10 @@ var MAX_LINE_CHARS = 8192;
 var TAIL_READ_BYTES = 512 * 1024;
 function resolveHostLogPath(options = {}) {
   const env = options.env ?? process.env;
-  const home = env.DSH_HOME || join17(options.homeDirectory ?? homedir8(), ".dsh");
+  const home = env.DSH_HOME || join18(options.homeDirectory ?? homedir9(), ".dsh");
   const rawProfile = options.profile ?? env.DSH_PROFILE ?? "";
   const profileSlug = rawProfile.trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "host";
-  return join17(home, "logs", "ds-harness-remote", `${profileSlug}.log`);
+  return join18(home, "logs", "ds-harness-remote", `${profileSlug}.log`);
 }
 var HostLogStore = class {
   filePath;
@@ -114956,7 +115227,7 @@ function isEnoent(error62) {
 }
 function safeFsErrorMessage(error62) {
   if (error62 instanceof Error && error62.message.trim().length > 0) {
-    const home = homedir8();
+    const home = homedir9();
     const normalized = home.length > 0 ? error62.message.split(home).join("~") : error62.message;
     return normalized.replace(/[\r\n]+/g, " ").trim();
   }
@@ -115233,7 +115504,7 @@ var DshWebLanPeer = class {
         server.close();
         for (const socket of sockets) socket.destroy();
       }, { once: true });
-      await new Promise((resolve12, reject) => {
+      await new Promise((resolve13, reject) => {
         const cancelled = () => reject(new Error("LAN Web closed"));
         signal.addEventListener("abort", cancelled, { once: true });
         server.once("error", (error62) => {
@@ -115241,7 +115512,7 @@ var DshWebLanPeer = class {
         });
         server.listen({ host: address2, port: 0, signal }, () => {
           signal.removeEventListener("abort", cancelled);
-          resolve12();
+          resolve13();
         });
       });
       const bound = server.address();
@@ -115265,7 +115536,7 @@ var DshWebLanPeer = class {
 };
 
 // packages/plugin/src/session-transfer.ts
-import { createHash as createHash8, randomUUID as randomUUID18 } from "node:crypto";
+import { createHash as createHash9, randomUUID as randomUUID18 } from "node:crypto";
 import { stat as stat8 } from "node:fs/promises";
 import { promisify as promisify6 } from "node:util";
 import { gunzip, gzip } from "node:zlib";
@@ -115409,7 +115680,7 @@ var SessionTransferPeer = class {
           if (json2.length > maxBytes) fail5("SESSION_TRANSFER_LIMIT", "The session history is too large.");
           const data3 = await pack(json2);
           if (data3.length > maxBytes) fail5("SESSION_TRANSFER_LIMIT", "The compressed history is too large.");
-          state2.packed = { sessionId: input4.sessionId, data: data3, sha256: createHash8("sha256").update(data3).digest("hex") };
+          state2.packed = { sessionId: input4.sessionId, data: data3, sha256: createHash9("sha256").update(data3).digest("hex") };
         }
         const { data: data2, sha256: sha2562 } = state2.packed;
         if (input4.offset >= data2.length) fail5("INVALID_PARAMS", "The offset is outside the session history.");
@@ -115466,7 +115737,7 @@ var SessionTransferPeer = class {
         }).parse(params);
         const state2 = this.importState(input4.handle);
         const data2 = Buffer.concat(state2.chunks, state2.received);
-        if (state2.received !== input4.totalBytes || createHash8("sha256").update(data2).digest("hex") !== input4.sha256) {
+        if (state2.received !== input4.totalBytes || createHash9("sha256").update(data2).digest("hex") !== input4.sha256) {
           fail5("INVALID_PARAMS", "The imported data does not match its size or digest.");
         }
         const key = this.commitKey(state2.batchId, input4.requestId);
@@ -115612,7 +115883,7 @@ var LanUploadHost = class {
     const entry = { server, wss, sessionId: p.sessionId, uploadId: p.uploadId, used: false, opened: false, committed: false, disposed: false, queuedBytes: 0, requests: 0 };
     this.entries.add(entry);
     try {
-      await new Promise((resolve12, reject) => {
+      await new Promise((resolve13, reject) => {
         entry.rejectBinding = () => reject(unavailable2());
         server.once("error", reject);
         server.listen(0, p.address, () => {
@@ -115621,7 +115892,7 @@ var LanUploadHost = class {
           if (entry.disposed) {
             server.close();
             reject(unavailable2());
-          } else resolve12();
+          } else resolve13();
         });
       });
       if (!this.live() || entry.disposed) throw unavailable2();
@@ -115696,7 +115967,7 @@ var LanUploadHost = class {
     const send = async (message) => {
       for (const frame of outgoing.encode(encodeMessage(message))) {
         if (!this.live() || entry.disposed || socket.readyState !== import_websocket.default.OPEN) throw unavailable2();
-        await new Promise((resolve12, reject) => socket.send(noise.encrypt(frame), { binary: true }, (error62) => error62 ? reject(error62) : resolve12()));
+        await new Promise((resolve13, reject) => socket.send(noise.encrypt(frame), { binary: true }, (error62) => error62 ? reject(error62) : resolve13()));
       }
     };
     const touch = () => {
@@ -115777,8 +116048,8 @@ function unavailable2() {
 }
 
 // packages/plugin/src/host-pairing.ts
-import { createHash as createHash9, createHmac as createHmac6, createPrivateKey as createPrivateKey4, createPublicKey as createPublicKey2, diffieHellman as diffieHellman2, hkdfSync, randomBytes as randomBytes16, createCipheriv as createCipheriv5, createDecipheriv as createDecipheriv4 } from "node:crypto";
-import { join as join18 } from "node:path";
+import { createHash as createHash10, createHmac as createHmac6, createPrivateKey as createPrivateKey4, createPublicKey as createPublicKey2, diffieHellman as diffieHellman2, hkdfSync, randomBytes as randomBytes16, createCipheriv as createCipheriv5, createDecipheriv as createDecipheriv4 } from "node:crypto";
+import { join as join19 } from "node:path";
 import { rm as rm5 } from "node:fs/promises";
 var root = "/api/v1/device-pairing/sessions";
 var active = /* @__PURE__ */ new Set(["created", "claimed", "approved"]);
@@ -115796,13 +116067,13 @@ function pairingProof(privateKey, serverKey, id7, path, raw, side = "host") {
   try {
     return createHmac6("sha256", key).update(`POST
 ${path}
-${createHash9("sha256").update(raw).digest("hex")}`).digest("base64url");
+${createHash10("sha256").update(raw).digest("hex")}`).digest("base64url");
   } finally {
     shared.fill(0);
     key.fill(0);
   }
 }
-var fullFingerprint = (key) => createHash9("sha256").update(rawKey(key)).digest("hex");
+var fullFingerprint = (key) => createHash10("sha256").update(rawKey(key)).digest("hex");
 var HostPairing = class {
   constructor(serverUrl, directory, identity3, descriptor, adopt, fetcher = fetch, httpServerAllowlist = []) {
     this.identity = identity3;
@@ -115811,7 +116082,7 @@ var HostPairing = class {
     this.fetcher = fetcher;
     this.serverUrl = normalizeServerUrl(serverUrl, httpServerAllowlist);
     this.store = new ServerCredentialStore(directory);
-    this.path = join18(directory, "host-pairing.json");
+    this.path = join19(directory, "host-pairing.json");
   }
   path;
   store;
@@ -116007,7 +116278,7 @@ var HostPairing = class {
     }
   }
   crypt(value, id7, encrypt) {
-    const key = createHash9("sha256").update("dsh-pairing-host-submission-v1\0").update(rawKey(this.identity.privateKey)).digest();
+    const key = createHash10("sha256").update("dsh-pairing-host-submission-v1\0").update(rawKey(this.identity.privateKey)).digest();
     try {
       if (encrypt) {
         const iv = randomBytes16(12);
@@ -116031,7 +116302,7 @@ var HostPairing = class {
 import { randomUUID as randomUUID19 } from "node:crypto";
 import { constants as constants8 } from "node:fs";
 import { link as link2, lstat as lstat7, open as open8, realpath as realpath8, stat as stat9, unlink as unlink2 } from "node:fs/promises";
-import { extname, isAbsolute as isAbsolute9, join as join19 } from "node:path";
+import { extname, isAbsolute as isAbsolute10, join as join20 } from "node:path";
 
 // packages/plugin/src/workspace-upload-budget.ts
 import { statfs } from "node:fs/promises";
@@ -116175,12 +116446,12 @@ var WorkspaceUploadHost = class {
     if (this.uploads.size >= 2) throw failure3("UPLOAD_LIMIT");
     const sourceRoot = await this.sessionRoot(p.sessionId);
     this.assertLive();
-    if (!sourceRoot || !isAbsolute9(sourceRoot)) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
+    if (!sourceRoot || !isAbsolute10(sourceRoot)) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
     const root2 = await realpath8(sourceRoot);
     const directory = await stat9(root2);
     if (!directory.isDirectory()) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
     const reservation = await this.budget.reserve(root2, directory.dev, p.sessionId, p.totalBytes);
-    const temp = join19(root2, `.dsh-upload-${randomUUID19()}.part`);
+    const temp = join20(root2, `.dsh-upload-${randomUUID19()}.part`);
     let handle;
     try {
       handle = await open8(temp, constants8.O_CREAT | constants8.O_EXCL | constants8.O_RDWR | (constants8.O_NOFOLLOW ?? 0), 384);
@@ -116250,7 +116521,7 @@ var WorkspaceUploadHost = class {
       await this.validateRoot(upload);
       const name2 = suffix === 0 ? upload.name : `${stem} (${suffix})${extension2}`;
       try {
-        await link2(upload.temp, join19(upload.root, name2));
+        await link2(upload.temp, join20(upload.root, name2));
       } catch (error62) {
         if (error62.code === "EEXIST") continue;
         throw error62;
@@ -116416,7 +116687,7 @@ var ConnectionController = class {
     }
     await Promise.all(replaced.map((connection2) => this.disconnect(connection2, "CONNECTION_REPLACED")));
     const router = this.createRouter(
-      { connectionId, peerDeviceId: channel.peerDeviceId, peerIdentityKey: channel.peerIdentityKey, memberRelayUpload: () => channel.memberRelayUpload === true, transportMode: () => channel.mode, sameLinkIpv6Endpoints: channel.sameLinkIpv6Endpoints?.bind(channel), lanWebAddress: channel.lanWebAddress?.bind(channel), createTransportUpgradeHost: channel.createTransportUpgradeHost?.bind(channel) },
+      { connectionId, peerDeviceId: channel.peerDeviceId, ...channel.grantScope === void 0 ? {} : { grantScope: channel.grantScope }, peerIdentityKey: channel.peerIdentityKey, memberRelayUpload: () => channel.memberRelayUpload === true, transportMode: () => channel.mode, sameLinkIpv6Endpoints: channel.sameLinkIpv6Endpoints?.bind(channel), lanWebAddress: channel.lanWebAddress?.bind(channel), createTransportUpgradeHost: channel.createTransportUpgradeHost?.bind(channel) },
       (message) => this.sendTo(connectionId, channel, message)
     );
     const connection = {
@@ -116633,8 +116904,8 @@ var TransportUpgradeHost = class {
     }
     let answerResolve;
     let answerReject;
-    const answerReady = new Promise((resolve12, reject) => {
-      answerResolve = resolve12;
+    const answerReady = new Promise((resolve13, reject) => {
+      answerResolve = resolve13;
       answerReject = reject;
     });
     const rtc = new RtcDataChannelTransport({
@@ -116758,7 +117029,7 @@ var TransportUpgradeHost = class {
         const details2 = await attempt.rtc.connectionDetails().catch(() => void 0);
         verifiedMode = details2?.mode;
         if (verifiedMode !== void 0) break;
-        if (i < 4) await new Promise((resolve12) => setTimeout(resolve12, 40));
+        if (i < 4) await new Promise((resolve13) => setTimeout(resolve13, 40));
       }
       if (this.closed || this.candidate !== attempt) {
         await this.disposeAttempt(attempt, true);
@@ -116934,7 +117205,7 @@ var HOST_CAPABILITIES = [
   "agent.acp.transfer.v1"
 ];
 var RpcRouter = class {
-  constructor(maxPending = 128, logger2, _reserved, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, compaction, lanUpload, transportUpgrade, sessionTransfer, dshWeb, lanWeb, sameLinkIpv6Endpoints, workspaceGit, attention) {
+  constructor(maxPending = 128, logger2, _reserved, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, compaction, lanUpload, transportUpgrade, sessionTransfer, dshWeb, lanWeb, sameLinkIpv6Endpoints, workspaceGit, attention, allowedDomains) {
     this.maxPending = maxPending;
     this.logger = logger2;
     this.harnessRemote = harnessRemote;
@@ -116954,6 +117225,7 @@ var RpcRouter = class {
     this.sameLinkIpv6Endpoints = sameLinkIpv6Endpoints;
     this.workspaceGit = workspaceGit;
     this.attention = attention;
+    this.allowedDomains = allowedDomains;
   }
   active = 0;
   async closePeerStreams() {
@@ -116980,6 +117252,9 @@ var RpcRouter = class {
     if (!parsedPayload.success) return createRpcError(message.id, "INVALID_MESSAGE", "The RPC request payload is invalid.");
     if (!apiMethods.has(parsedPayload.data.method)) {
       return createRpcError(message.id, "METHOD_NOT_FOUND", "The requested method does not exist.");
+    }
+    if (this.allowedDomains !== void 0 && !this.allowedDomains.some((domain2) => parsedPayload.data.method.startsWith(`${domain2}.`))) {
+      return createRpcError(message.id, "MEMBERSHIP_REQUIRED", "This remote connection is limited to its granted domains.");
     }
     const request2 = message;
     if (this.active >= this.maxPending) {
@@ -117494,7 +117769,7 @@ var HostServerConnection = class {
     let invalidControl = false;
     let socketError;
     let messageQueue = Promise.resolve();
-    await new Promise((resolve12, reject) => {
+    await new Promise((resolve13, reject) => {
       let settled = false;
       let closing = false;
       let upgradeTimer;
@@ -117537,7 +117812,7 @@ var HostServerConnection = class {
         const preserve = this.config.reconnect.enabled && !this.stopped && !this.reconnectRequested && (error62 === void 0 ? retainOnClose : isRetryable(error62)) && !invalidControl && !TERMINAL_AUTH_ERRORS.has(this.terminalError ?? "") && [...this.tunnels.values()].some((tunnel) => tunnel.lease?.canDetach());
         const cleanup = preserve ? Promise.all([...this.tunnels.values()].filter((tunnel) => !tunnel.lease?.canDetach()).map((tunnel) => this.dropTunnel(tunnel.connectionId))) : this.dropTunnels();
         const invalidate = reroute || !acknowledged && !this.stopped && error62 !== void 0 ? this.api.forgetHostGateway() : Promise.resolve();
-        void Promise.allSettled([invalidate, cleanup]).finally(() => error62 === void 0 ? resolve12() : reject(error62));
+        void Promise.allSettled([invalidate, cleanup]).finally(() => error62 === void 0 ? resolve13() : reject(error62));
       };
       let forceDrainWake;
       const handleClose = (event2, forced = false) => {
@@ -117559,9 +117834,9 @@ var HostServerConnection = class {
             let drainTimer;
             await Promise.race([
               messageQueue.catch(() => void 0),
-              new Promise((resolve13) => {
-                forceDrainWake = resolve13;
-                drainTimer = setTimeout(resolve13, 50);
+              new Promise((resolve14) => {
+                forceDrainWake = resolve14;
+                drainTimer = setTimeout(resolve14, 50);
               })
             ]);
             if (drainTimer !== void 0) clearTimeout(drainTimer);
@@ -117878,6 +118153,20 @@ var HostServerConnection = class {
       return;
     }
     if (this.socket !== sourceSocket) return;
+    if (payload.authorization === "guest") {
+      const grant = descriptor.guest;
+      if (grant === void 0 || grant.hostDeviceId !== this.identity.deviceId || grant.expiresAt <= Date.now() || payload.grantScope.some((scope3) => !grant.scope.includes(scope3))) {
+        this.sendControl("connect.rejected", { connectionId: payload.connectionId });
+        this.logger.warn("connection rejected by guest grant", {
+          clientDeviceId: shortId3(payload.clientDeviceId),
+          reason: grant === void 0 ? "missing-grant" : grant.expiresAt <= Date.now() ? "expired" : "scope-mismatch"
+        });
+        return;
+      }
+    } else if (descriptor.guest !== void 0) {
+      this.sendControl("connect.rejected", { connectionId: payload.connectionId });
+      return;
+    }
     if (descriptor.role !== "client" || descriptor.deviceId !== payload.clientDeviceId || descriptor.identityKey !== payload.clientIdentityKey) {
       this.sendControl("connect.rejected", { connectionId: payload.connectionId });
       this.logger.warn("connection rejected by peer identity validation", {
@@ -117918,6 +118207,7 @@ var HostServerConnection = class {
       prologue: createNoisePrologue(payload.connectionId, this.identity.deviceId, peer.deviceId)
     });
     const tunnel = {
+      ...payload.authorization === "guest" ? { grantScope: descriptor.guest.scope, guestExpiresAt: descriptor.guest.expiresAt } : {},
       memberUploadExpiresAt: payload.memberUploadExpiresAt,
       recoveryTicket: this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY) ? payload.recoveryTicket : void 0,
       relayRecoveryTicket: this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY) ? payload.relayRecoveryTicket : void 0,
@@ -118472,7 +118762,7 @@ var HostServerConnection = class {
     const socket = this.createWebSocket(assignment.relayEndpoint);
     socket.binaryType = "arraybuffer";
     tunnel.dataSocket = socket;
-    const opening = new Promise((resolve12, reject) => {
+    const opening = new Promise((resolve13, reject) => {
       let settled = false;
       const timer2 = setTimeout(() => finish(new Error("Relay data attach timed out")), 15e3);
       const finish = (error62) => {
@@ -118482,7 +118772,7 @@ var HostServerConnection = class {
         if (tunnel.abortDataSocketOpen === abort) tunnel.abortDataSocketOpen = void 0;
         if (tunnel.dataSocketOpening === opening) tunnel.dataSocketOpening = void 0;
         if (error62 === void 0) {
-          resolve12();
+          resolve13();
         } else {
           if (!tunnel.dataReady) this.retireDataSocket(tunnel, socket);
           reject(error62);
@@ -118629,14 +118919,14 @@ var HostServerConnection = class {
   }
   waitBeforeRetry() {
     const delay2 = Math.round(Math.random() * this.config.reconnect.maxDelayMs);
-    return new Promise((resolve12) => {
+    return new Promise((resolve13) => {
       const timer2 = setTimeout(() => {
         this.retryWake = void 0;
-        resolve12();
+        resolve13();
       }, delay2);
       this.retryWake = () => {
         clearTimeout(timer2);
-        resolve12();
+        resolve13();
       };
     });
   }
@@ -118677,6 +118967,10 @@ var ServerNoiseChannel = class {
   security;
   peerDeviceId;
   peerIdentityKey;
+  /** 访客连接的可用域白名单；账号成员为 undefined。 */
+  get grantScope() {
+    return this.tunnel.grantScope;
+  }
   mode;
   createTransportUpgradeHost;
   transmitSequenced;
@@ -118892,7 +119186,7 @@ function requireHelloAck(value) {
 }
 function requireConnectIncoming(value) {
   const payload = requireObject(value);
-  if (typeof payload.connectionId !== "string" || typeof payload.clientDeviceId !== "string" || typeof payload.clientIdentityKey !== "string" || payload.authorization !== "account" || !Array.isArray(payload.preferredTransports)) {
+  if (typeof payload.connectionId !== "string" || typeof payload.clientDeviceId !== "string" || typeof payload.clientIdentityKey !== "string" || payload.authorization !== "account" && payload.authorization !== "guest" || payload.authorization === "guest" && (!Array.isArray(payload.grantScope) || payload.grantScope.length === 0) || !Array.isArray(payload.preferredTransports)) {
     throw new ControlConnectionError("INVALID_MESSAGE", "connect.incoming payload is invalid.");
   }
   return payload;
@@ -118998,27 +119292,27 @@ function closeCode(code) {
 
 // packages/plugin/src/harness-remote-bridge.ts
 import { randomUUID as randomUUID20 } from "node:crypto";
-import { homedir as homedir10 } from "node:os";
+import { homedir as homedir11 } from "node:os";
 import { lstat as lstat8, realpath as realpath10, stat as stat11 } from "node:fs/promises";
-import { dirname as dirname11, isAbsolute as isAbsolute11, join as join21, parse as parse6, relative as relative6, resolve as resolve11, sep as sep5 } from "node:path";
+import { dirname as dirname11, isAbsolute as isAbsolute12, join as join22, parse as parse6, relative as relative6, resolve as resolve12, sep as sep5 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
 import { mkdir as mkdir6, realpath as realpath9, readdir as readdir6, stat as stat10 } from "node:fs/promises";
-import { homedir as homedir9, platform as platform2 } from "node:os";
-import { basename as basename9, dirname as dirname10, isAbsolute as isAbsolute10, join as join20, parse as parse5, resolve as resolve10 } from "node:path";
+import { homedir as homedir10, platform as platform2 } from "node:os";
+import { basename as basename9, dirname as dirname10, isAbsolute as isAbsolute11, join as join21, parse as parse5, resolve as resolve11 } from "node:path";
 var MAX_ENTRIES = 500;
 async function ensureHostWorkspaceDirectory(path) {
-  if (typeof path !== "string" || path.trim() === "" || path.includes("\0") || !isAbsolute10(path) || resolve10(path) === parse5(path).root) {
+  if (typeof path !== "string" || path.trim() === "" || path.includes("\0") || !isAbsolute11(path) || resolve11(path) === parse5(path).root) {
     throw new RpcError("INVALID_MESSAGE", "Workspace path must be an absolute, non-root directory path.");
   }
   await mkdir6(path, { recursive: true });
 }
 async function createHostChildDirectory(parent, name2) {
-  if (typeof parent !== "string" || !isAbsolute10(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
+  if (typeof parent !== "string" || !isAbsolute11(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
     throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
   }
   try {
-    const target3 = join20(await realpath9(parent), name2);
+    const target3 = join21(await realpath9(parent), name2);
     await mkdir6(target3);
     return target3;
   } catch (error62) {
@@ -119028,14 +119322,14 @@ async function createHostChildDirectory(parent, name2) {
 }
 async function listRemoteDirectory(path, signal) {
   signal?.throwIfAborted();
-  const home = resolve10(homedir9());
-  const target3 = path === void 0 || path.trim() === "" ? home : resolve10(path);
-  if (!isAbsolute10(target3)) throw new Error("The remote directory path must be absolute.");
+  const home = resolve11(homedir10());
+  const target3 = path === void 0 || path.trim() === "" ? home : resolve11(path);
+  if (!isAbsolute11(target3)) throw new Error("The remote directory path must be absolute.");
   const rows = await readdir6(target3, { withFileTypes: true });
   const directories = [];
   for (const row of rows) {
     signal?.throwIfAborted();
-    const child = resolve10(target3, row.name);
+    const child = resolve11(target3, row.name);
     let directory = row.isDirectory();
     if (!directory && row.isSymbolicLink()) directory = await stat10(child).then((value) => value.isDirectory()).catch(() => false);
     if (!directory) continue;
@@ -119060,7 +119354,7 @@ function crumbs(path) {
     current = dirname10(current);
   }
   for (const segment of segments) {
-    current = resolve10(current, segment);
+    current = resolve11(current, segment);
     result.push({ name: segment, path: current, hidden: false });
   }
   return result;
@@ -119595,7 +119889,7 @@ function waitWithSignal(promise2, signal) {
   if (signal.aborted) {
     return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
   }
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve13, reject) => {
     let settled = false;
     const onAbort = () => {
       if (settled) return;
@@ -119608,7 +119902,7 @@ function waitWithSignal(promise2, signal) {
         if (settled) return;
         settled = true;
         signal.removeEventListener("abort", onAbort);
-        resolve12(value);
+        resolve13(value);
       },
       (error62) => {
         if (settled) return;
@@ -120258,13 +120552,13 @@ var HarnessRemoteBridge = class {
       first2 = await iterator.next();
     } catch (error62) {
       if (!await this.canUseIdleRemoteEvents(error62, signal)) throw error62;
-      yield { type: "ready", clientId: randomUUID20(), host: { home: homedir10() } };
-      await new Promise((resolve12) => {
+      yield { type: "ready", clientId: randomUUID20(), host: { home: homedir11() } };
+      await new Promise((resolve13) => {
         if (signal.aborted) {
-          resolve12();
+          resolve13();
           return;
         }
-        signal.addEventListener("abort", () => resolve12(), { once: true });
+        signal.addEventListener("abort", () => resolve13(), { once: true });
       });
       return;
     }
@@ -120451,8 +120745,8 @@ var HarnessRemoteBridge = class {
     const transferId = randomUUID20();
     const totalChunks = Math.ceil(bytes.byteLength / HARNESS_API_TRANSFER_CHUNK_BYTES);
     let finish;
-    const completed = new Promise((resolve12, reject) => {
-      finish = (error62) => error62 === void 0 ? resolve12() : reject(error62);
+    const completed = new Promise((resolve13, reject) => {
+      finish = (error62) => error62 === void 0 ? resolve13() : reject(error62);
     });
     void completed.catch(() => void 0);
     const transfer = this.transfers.registerOutgoing(transferId, bytes, totalChunks, finish);
@@ -120487,7 +120781,7 @@ var HarnessRemoteBridge = class {
     let path;
     try {
       path = this.attachmentHostPath(reference);
-      if (path !== void 0 && isAbsolute11(path)) {
+      if (path !== void 0 && isAbsolute12(path)) {
         const info = await lstat8(path);
         if (!info.isSymbolicLink() && info.isFile() && info.size === reference.bytes) {
           path = await realpath10(path);
@@ -120498,7 +120792,7 @@ var HarnessRemoteBridge = class {
     } catch {
       throw deny();
     }
-    if (path === void 0 || !isAbsolute11(path)) throw deny();
+    if (path === void 0 || !isAbsolute12(path)) throw deny();
     if (endpoint === "workspaceFiles/readAll" && reference.bytes > MAX_READ_BYTES2) {
       throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
     }
@@ -120554,9 +120848,9 @@ var HarnessRemoteBridge = class {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
       const safeBaseRel = await this.verifyWorkspacePathContainment(sessionWorkspace.root, rawBaseFile, endpoint, sessionWorkspace.cwd);
-      const baseCandidate = resolve11(sessionWorkspace.root, safeBaseRel);
+      const baseCandidate = resolve12(sessionWorkspace.root, safeBaseRel);
       const baseDir = dirname11(baseCandidate);
-      const targetCandidate = resolve11(baseDir, path);
+      const targetCandidate = resolve12(baseDir, path);
       safeRel = await this.verifyWorkspacePathContainment(sessionWorkspace.root, targetCandidate, endpoint, sessionWorkspace.cwd);
     } else {
       const path = typeof args.path === "string" ? args.path : ".";
@@ -120622,9 +120916,9 @@ var HarnessRemoteBridge = class {
    * unchanged: the canonical target must stay inside the canonical root.
    */
   async verifyWorkspacePathContainment(root2, path, endpoint, cwd2 = root2) {
-    const supplied = isAbsolute11(path) ? resolve11(path) : resolve11(root2, path);
-    const cwdRelative = relative6(resolve11(cwd2), supplied);
-    const candidate = isAbsolute11(path) && !isPathOutside3(cwdRelative) ? resolve11(root2, cwdRelative) : supplied;
+    const supplied = isAbsolute12(path) ? resolve12(path) : resolve12(root2, path);
+    const cwdRelative = relative6(resolve12(cwd2), supplied);
+    const candidate = isAbsolute12(path) && !isPathOutside3(cwdRelative) ? resolve12(root2, cwdRelative) : supplied;
     if (process.platform === "win32") {
       const rootDrive = parse6(root2).root.toLowerCase();
       const candDrive = parse6(candidate).root.toLowerCase();
@@ -120651,7 +120945,7 @@ var HarnessRemoteBridge = class {
       const parts = rel.split(sep5).filter((p) => p.length > 0 && p !== ".");
       let currentPath = root2;
       for (let i = 0; i < parts.length - 1; i++) {
-        currentPath = join21(currentPath, parts[i]);
+        currentPath = join22(currentPath, parts[i]);
         if (isPathOutside3(relative6(root2, currentPath))) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
@@ -120687,7 +120981,7 @@ var HarnessRemoteBridge = class {
         throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
       }
       const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
-      const dispatchedCandidate = resolve11(root2, safeRel);
+      const dispatchedCandidate = resolve12(root2, safeRel);
       const dispatchedCanonical = await realpath10(dispatchedCandidate);
       const dispatchedRel = relative6(root2, dispatchedCanonical);
       if (isPathOutside3(dispatchedRel)) {
@@ -120709,7 +121003,7 @@ function journalSessionId(payload) {
   return isRecord29(address2) && address2.kind === "session" && typeof address2.sessionId === "string" ? address2.sessionId : void 0;
 }
 function isPathOutside3(rel) {
-  if (rel === ".." || isAbsolute11(rel)) return true;
+  if (rel === ".." || isAbsolute12(rel)) return true;
   if (process.platform === "win32") {
     return rel.startsWith("..\\") || rel.startsWith("../");
   }
@@ -121077,8 +121371,8 @@ var RemoteCompactionOperations = class {
   createOperation(params, owner, budgetMs) {
     let resolveCommandSettled = () => {
     };
-    const commandSettled = new Promise((resolve12) => {
-      resolveCommandSettled = resolve12;
+    const commandSettled = new Promise((resolve13) => {
+      resolveCommandSettled = resolve13;
     });
     return {
       operationId: randomUUID21(),
@@ -121412,14 +121706,14 @@ function sanitizeMessage(message) {
   return message.length <= 2e3 ? message : `${message.slice(0, 2e3)}\u2026`;
 }
 function waitWithTimeout(promise2, ms) {
-  return new Promise((resolve12) => {
+  return new Promise((resolve13) => {
     const timer2 = setTimeout(() => {
-      resolve12();
+      resolve13();
     }, ms);
     timer2.unref?.();
     void promise2.finally(() => {
       clearTimeout(timer2);
-      resolve12();
+      resolve13();
     });
   });
 }
@@ -121705,7 +121999,8 @@ var HostPluginRuntime = class {
         this.attention.createPeerRoute(
           context.connectionId,
           (event2) => send(createEvent("attention.follow.event", event2))
-        )
+        ),
+        context.grantScope
       );
     }, this.logger);
     if (config2.serverUrl !== void 0) {
@@ -121816,6 +122111,22 @@ var HostPluginRuntime = class {
     this.currentIdentity();
     this.codex.tryRecoverOnDemand();
     return this.connections.accept(channel);
+  }
+  /**
+   * Pairing payload for the mobile scan flow: a fresh one-time code plus the
+   * identity the phone should connect to afterwards.
+   */
+  async pairingCode() {
+    const api = this.serverApi;
+    if (api === void 0) throw new Error("This Host is not configured for a Server yet.");
+    const { code, expiresAt } = await api.createPairingCode();
+    return {
+      code,
+      expiresAt,
+      serverUrl: this.config.serverUrl ?? "",
+      ...this.identity === void 0 ? {} : { hostDeviceId: this.identity.deviceId },
+      hostName: this.config.deviceName
+    };
   }
   hostStatus() {
     const error62 = this.serverConnection?.lastError();
@@ -121946,6 +122257,22 @@ var HostPluginRuntime = class {
     this.initializePairing();
     this.logger.info("Host authorization cleared");
     if (revokeFailure !== void 0) throw revokeFailure;
+  }
+  /** 使用受信任中继交换 IAM 会话；已有凭据和设备身份保持不变。 */
+  async authorizeHostWithIamToken(accessToken, signal) {
+    if (this.closed) throw new ServerApiError("CONNECTION_CLOSED", "Remote runtime is closed.", false);
+    if (this.serverApi === void 0) {
+      throw new ServerApiError("SERVER_NOT_CONFIGURED", "Configure serverUrl before enabling Host access.", false);
+    }
+    const result = await this.serverApi.authorizeWithIamToken(
+      this.currentIdentity(),
+      accessToken,
+      signal,
+      (reset) => this.recoverHostIdentity(reset)
+    );
+    if (!this.closed) this.serverConnection?.resume();
+    this.logger.info("Host authorized through IAM session exchange");
+    return result;
   }
   async authorizeHostAsOwned(accessToken, account, source) {
     if (this.serverApi === void 0) {
@@ -122163,12 +122490,12 @@ var HostPluginRuntime = class {
   }
   hostWorkspaceTypes() {
     const types22 = [];
-    if (this.codex.isAvailable()) {
+    if (this.codex.isAvailable() || this.config.codex.enabled) {
       types22.push({
         id: "codex",
         name: "CodeX",
         capability: "codex.appserver.v1",
-        available: true
+        available: this.codex.isAvailable()
       });
     }
     const readyBackends = this.acp.availableBackends();
@@ -122252,10 +122579,10 @@ async function waitForStartupGrace(promise2, graceMs) {
   try {
     return await Promise.race([
       guarded,
-      new Promise((resolve12) => {
+      new Promise((resolve13) => {
         timer2 = setTimeout(() => {
           settledByTimer = true;
-          resolve12(true);
+          resolve13(true);
         }, graceMs);
         timer2.unref?.();
       })
@@ -122308,6 +122635,39 @@ function createPluginRouteDispatcher(readConnection, readPort, peer) {
     })}`;
     const contentType2 = upload === void 0 ? "application/json" : "application/octet-stream";
     const requestBody = upload === void 0 ? JSON.stringify(body ?? {}) : Buffer.from(upload.data, "base64");
+    const postOverPort = async () => {
+      const current = readConnection();
+      const port = readPort();
+      if (current?.authenticatedUrl === void 0 || typeof port !== "number") return void 0;
+      const origin = `http://127.0.0.1:${port}`;
+      const post = () => fetch(`${origin}/${route}${query}`, {
+        method: "POST",
+        headers: { "content-type": contentType2, ...cookie === void 0 ? {} : { cookie } },
+        body: requestBody,
+        signal
+      });
+      const authenticateCookie = async () => {
+        const launch = await fetch(current.authenticatedUrl(`${origin}/`), { redirect: "manual", signal });
+        await launch.body?.cancel();
+        const setCookie = typeof launch.headers.getSetCookie === "function" ? launch.headers.getSetCookie() : [];
+        return setCookie.map((item) => item.split(";", 1)[0]).join("; ") || void 0;
+      };
+      if (cookie === void 0) cookie = await authenticateCookie();
+      let result = await post();
+      if (result.status === 401) {
+        cookie = void 0;
+        if (isReadOnlyBotRoute(route, body)) {
+          const refreshed = await authenticateCookie();
+          if (refreshed !== void 0) {
+            cookie = refreshed;
+            await result.body?.cancel();
+            result = await post();
+            if (result.status === 401) cookie = void 0;
+          }
+        }
+      }
+      return result;
+    };
     let response;
     if (handler !== void 0 && route !== "plugin/git-worktree/worktree") {
       response = await withSignal(handler.fetch(new Request(`http://127.0.0.1/${route}${query}`, {
@@ -122316,40 +122676,19 @@ function createPluginRouteDispatcher(readConnection, readPort, peer) {
         body: requestBody,
         signal
       }), peer), signal);
-    } else {
-      const port = readPort();
-      if (connection?.authenticatedUrl === void 0 || typeof port !== "number") {
-        return { status: 503, json: { ok: false, error: { code: "gateway/unavailable", message: "The local plugin route carrier is unavailable." } } };
-      }
-      const origin = `http://127.0.0.1:${port}`;
-      const authenticateCookie = async () => {
-        const launch = await fetch(connection.authenticatedUrl(`${origin}/`), { redirect: "manual", signal });
-        await launch.body?.cancel();
-        const setCookie = typeof launch.headers.getSetCookie === "function" ? launch.headers.getSetCookie() : [];
-        return setCookie.map((item) => item.split(";", 1)[0]).join("; ") || void 0;
-      };
-      const postFallback = async () => fetch(`${origin}/${route}${query}`, {
-        method: "POST",
-        headers: { "content-type": contentType2, ...cookie === void 0 ? {} : { cookie } },
-        body: requestBody,
-        signal
-      });
-      if (cookie === void 0) {
-        cookie = await authenticateCookie();
-      }
-      response = await postFallback();
-      if (response.status === 401) {
-        cookie = void 0;
-        if (isReadOnlyBotRoute(route, body)) {
-          const refreshedCookie = await authenticateCookie();
-          if (refreshedCookie !== void 0) {
-            cookie = refreshedCookie;
-            await response.body?.cancel();
-            response = await postFallback();
-            if (response.status === 401) cookie = void 0;
-          }
+      if (response.status === 404) {
+        const fallback = await postOverPort();
+        if (fallback !== void 0) {
+          await response.body?.cancel();
+          response = fallback;
         }
       }
+    } else {
+      const fallback = await postOverPort();
+      if (fallback === void 0) {
+        return { status: 503, json: { ok: false, error: { code: "gateway/unavailable", message: "The local plugin route carrier is unavailable." } } };
+      }
+      response = fallback;
     }
     const text = await response.text();
     let json2 = null;
@@ -122364,11 +122703,11 @@ function createPluginRouteDispatcher(readConnection, readPort, peer) {
   };
 }
 function withSignal(pending, signal) {
-  return new Promise((resolve12, reject) => {
+  return new Promise((resolve13, reject) => {
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) onAbort();
-    void pending.then(resolve12, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    void pending.then(resolve13, reject).finally(() => signal.removeEventListener("abort", onAbort));
   });
 }
 
@@ -122388,7 +122727,7 @@ var workspaceSchema = object5(
   { backend: string8, workspaceId: string8, path: string8, title: string8 },
   ["backend", "workspaceId", "path", "title"]
 );
-function remoteDiscoveryTools(resolve12) {
+function remoteDiscoveryTools(resolve13) {
   const output2 = (schema) => ({
     schema,
     render: (_args, value) => [{ type: "text", text: JSON.stringify(value) }]
@@ -122396,12 +122735,12 @@ function remoteDiscoveryTools(resolve12) {
   const run2 = async (signal, query) => {
     const lifetime2 = AbortSignal.any([signal, AbortSignal.timeout(12e4)]);
     lifetime2.throwIfAborted();
-    const client = resolve12();
+    const client = resolve13();
     if (client === void 0) throw new Error("REMOTE_UNAVAILABLE: Configure Remote and sign in through the local Remote panel first.");
     try {
       const result = await query(client, lifetime2);
       lifetime2.throwIfAborted();
-      if (resolve12() !== client) throw new Error("Remote runtime changed.");
+      if (resolve13() !== client) throw new Error("Remote runtime changed.");
       return result;
     } catch {
       lifetime2.throwIfAborted();
@@ -122441,7 +122780,7 @@ function remoteDiscoveryTools(resolve12) {
     }
   ];
 }
-function remoteSessionTools(resolve12) {
+function remoteSessionTools(resolve13) {
   const target3 = {
     hostId: { ...string8, description: "Exact hostId from remote_list_hosts." },
     backend: { type: "string", enum: ["harness"], description: "This operation requires a native Harness workspace." },
@@ -122535,11 +122874,11 @@ function remoteSessionTools(resolve12) {
       sessionToolInputs[name2].parse(args);
       const signal = AbortSignal.any([exec3.signal, AbortSignal.timeout(name2 === "remote_upload_file" ? 60 * 6e4 : 12e4)]);
       signal.throwIfAborted();
-      const client = resolve12();
+      const client = resolve13();
       if (!client) throw new Error("REMOTE_UNAVAILABLE: Sign in through the local Remote panel.");
       try {
         const result = await client.runSessionTool(name2, args, signal);
-        if (resolve12() !== client) throw new RemoteSessionToolError("REMOTE_AUTHORITY_CHANGED: Inspect remote state; do not replay mutations.");
+        if (resolve13() !== client) throw new RemoteSessionToolError("REMOTE_AUTHORITY_CHANGED: Inspect remote state; do not replay mutations.");
         return result;
       } catch (error62) {
         if (error62 instanceof RemoteSessionToolError) throw error62;
@@ -122548,10 +122887,10 @@ function remoteSessionTools(resolve12) {
     }
   }));
 }
-function installRemoteDiscoveryTools(ctx, resolve12) {
+function installRemoteDiscoveryTools(ctx, resolve13) {
   ctx.inject(["tools"], (toolContext) => {
     const tools = toolContext.get("tools");
-    for (const definition of [...remoteDiscoveryTools(resolve12), ...remoteSessionTools(resolve12)]) {
+    for (const definition of [...remoteDiscoveryTools(resolve13), ...remoteSessionTools(resolve13)]) {
       toolContext.effect(() => tools.register(definition));
     }
   });
@@ -122562,15 +122901,15 @@ var PUMP_KEY = Symbol.for("ds-harness-remote.hmr-safe-settings-pump");
 function createPump() {
   const queue = [];
   let wake;
-  let sleeping = new Promise((resolve12) => {
-    wake = resolve12;
+  let sleeping = new Promise((resolve13) => {
+    wake = resolve13;
   });
   void (async () => {
     for (; ; ) {
       if (queue.length === 0) {
         await sleeping;
-        sleeping = new Promise((resolve12) => {
-          wake = resolve12;
+        sleeping = new Promise((resolve13) => {
+          wake = resolve13;
         });
       }
       const job = queue.shift();
@@ -122584,8 +122923,8 @@ function createPump() {
   })();
   return {
     enqueue(run2) {
-      return new Promise((resolve12, reject) => {
-        queue.push({ run: run2, resolve: resolve12, reject });
+      return new Promise((resolve13, reject) => {
+        queue.push({ run: run2, resolve: resolve13, reject });
         wake();
       });
     }
@@ -122661,18 +123000,18 @@ var PluginUpdateChecker = class {
    * before the mirror is consulted.
    */
   fetchLatestVersion() {
-    return new Promise((resolve12) => {
+    return new Promise((resolve13) => {
       let pending = DIST_TAG_URLS.length;
       let settled = false;
       const settle2 = (latest) => {
         if (settled) return;
         if (latest !== void 0) {
           settled = true;
-          resolve12(latest);
+          resolve13(latest);
           return;
         }
         pending -= 1;
-        if (pending === 0) resolve12(void 0);
+        if (pending === 0) resolve13(void 0);
       };
       if (pending === 0) {
         settle2(void 0);
@@ -122774,10 +123113,10 @@ var LocalPluginUpgrade = class {
     const requestId2 = this.requestId();
     let dispose = () => {
     };
-    const started = new Promise((resolve12) => {
+    const started = new Promise((resolve13) => {
       dispose = this.subscribe((event2) => {
         if (event2.requestId !== requestId2) return;
-        if (event2.step === "removing" || event2.step === "installing") resolve12({ status: "started" });
+        if (event2.step === "removing" || event2.step === "installing") resolve13({ status: "started" });
       });
     });
     try {
@@ -122947,7 +123286,7 @@ function createStandInOwnerPeer(ctx, interactions) {
 // packages/plugin/src/cli.ts
 import { stat as stat12 } from "node:fs/promises";
 import { hostname as hostname5 } from "node:os";
-import { join as join22 } from "node:path";
+import { join as join23 } from "node:path";
 var QR_POLL_INTERVAL_MS = 2e3;
 var TERMINAL_QR_MARGIN = 4;
 async function runCli(args = process.argv.slice(2), dependencies = {}) {
@@ -123039,7 +123378,7 @@ async function status(args, runtime) {
     `Server: ${serverUrl}`,
     "Host control: enabled"
   ];
-  if (!await exists3(join22(directory, "device.json"))) {
+  if (!await exists3(join23(directory, "device.json"))) {
     lines.push("Device: not initialized", "Authorization: logged out", "Credential: unavailable");
     write2(runtime.stdout, `${lines.join("\n")}
 
@@ -123099,9 +123438,9 @@ async function logout(args, runtime) {
   }
   const directory = serverStorageDirectory(root2, serverUrl, "host");
   const [hasDevice, hasKey, hasCredentials] = await Promise.all([
-    exists3(join22(directory, "device.json")),
-    exists3(join22(directory, "device.key")),
-    exists3(join22(directory, "server-credentials.json"))
+    exists3(join23(directory, "device.json")),
+    exists3(join23(directory, "device.key")),
+    exists3(join23(directory, "server-credentials.json"))
   ]);
   if (!hasDevice && !hasKey && !hasCredentials) {
     const store = new ServerCredentialStore(directory);
@@ -123169,7 +123508,7 @@ function resolveDependencies(input4) {
     stdout: input4.stdout ?? process.stdout,
     stderr: input4.stderr ?? process.stderr,
     now: input4.now ?? Date.now,
-    wait: input4.wait ?? ((milliseconds) => new Promise((resolve12) => setTimeout(resolve12, milliseconds))),
+    wait: input4.wait ?? ((milliseconds) => new Promise((resolve13) => setTimeout(resolve13, milliseconds))),
     renderQr: input4.renderQr ?? renderTerminalQr,
     createIdentityStore: input4.createIdentityStore ?? ((options) => new IdentityStore(options)),
     createHostApi: input4.createHostApi ?? ((serverUrl, store) => new HostServerApi(serverUrl, store))

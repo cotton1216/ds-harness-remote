@@ -205,6 +205,39 @@ describe('account and device authorization', () => {
     expect((await request('/devices', 'GET', undefined, client.accessToken)).data.items[0].name).toBe('书房电脑')
     expect((await rename(accountToken)).status).toBe(200)
   })
+  it('blocks a phone from connecting to a host until an administrator unblocks it', async () => {
+    const hostDevice = await device('host')
+    const clientDevice = await device('client')
+    const host = await socket(hostDevice)
+    await host.next('hello.ack')
+    const client = await socket(clientDevice)
+    await client.next('hello.ack')
+    const path = `/account/pairings/${hostDevice.deviceId}/${clientDevice.deviceId}/block`
+
+    expect((await request(path, 'POST', undefined, accountToken)).status).toBe(200)
+    client.send('connect.request', { hostDeviceId: hostDevice.deviceId, preferredTransports: ['relay'] })
+    expect(await client.next('error')).toMatchObject({ code: 'PAIRING_BLOCKED', retryable: false })
+
+    expect((await request(path, 'DELETE', undefined, accountToken)).status).toBe(200)
+    client.send('connect.request', { hostDeviceId: hostDevice.deviceId, preferredTransports: ['relay'] })
+    expect((await host.next('connect.incoming')).clientDeviceId).toBe(clientDevice.deviceId)
+  })
+  it('lets an authorized phone revoke its account Host and rejects other targets', async () => {
+    const host = await device('host')
+    const client = await device('client')
+    const other = await device('client')
+    const path = (id: string) => `/account/devices/${id}`
+    // 无凭据仍先要求账号登录；host 角色的设备令牌不能借用手机通道；手机不能删另一台手机。
+    expect((await request(path(host.deviceId), 'DELETE')).status).toBe(401)
+    expect((await request(path(host.deviceId), 'DELETE', undefined, host.accessToken)).status).toBe(403)
+    expect((await request(path(other.deviceId), 'DELETE', undefined, client.accessToken)).status).toBe(403)
+    const mobile = new RemoteServerApi(base, client.accessToken)
+    await mobile.removeAccountDevice(host.deviceId)
+    const remaining = await request('/devices', 'GET', undefined, client.accessToken)
+    expect(remaining.data.items.map((d: any) => d.deviceId)).not.toContain(host.deviceId)
+    // Web 管理台仍可用账号会话删除手机设备本身。
+    expect((await request(path(client.deviceId), 'DELETE', undefined, accountToken)).status).toBe(200)
+  })
   it('rejects duplicate REST fields before authentication or state changes', async () => {
     const d = await device()
     const registration = JSON.stringify({ v: 1, device: {
@@ -244,10 +277,10 @@ describe('account and device authorization', () => {
     const first = await request('/devices/register', 'POST', { v: 1, device: descriptor }, accountToken)
     expect(first.status).toBe(200)
 
-    // 设备自身的 bearer token 不能调用账号级删除
+    // 设备自身的 bearer token 只能删同账号的 Host；删自己要走 /devices/self
     const byDevice = await request(`/account/devices/${descriptor.deviceId}`, 'DELETE', undefined, first.data.accessToken)
-    expect(byDevice.status).toBe(401)
-    expect(byDevice.data.error.code).toBe('ACCOUNT_AUTH_REQUIRED')
+    expect(byDevice.status).toBe(403)
+    expect(byDevice.data.error.code).toBe('MEMBERSHIP_REQUIRED')
 
     const revoked = await request(`/account/devices/${descriptor.deviceId}`, 'DELETE', undefined, accountToken)
     expect(revoked.status).toBe(200)
@@ -260,8 +293,8 @@ describe('account and device authorization', () => {
     expect(stale.status).toBe(401)
     expect(stale.data.error.code).toBe('AUTH_INVALID')
     const refreshed = await request('/auth/refresh', 'POST', { deviceId: descriptor.deviceId, refreshToken: first.data.refreshToken })
-    expect(refreshed.status).toBe(403)
-    expect(refreshed.data.error.code).toBe('DEVICE_REVOKED')
+    expect(refreshed.status).toBe(401)
+    expect(refreshed.data.error.code).toBe('AUTH_INVALID')
 
     // 吊销墓碑保留：原身份、换新密钥或换角色都不能重新登记（protocol §7 的 deviceId -> identityKey 固定约束）
     const same = await request('/devices/register', 'POST', { v: 1, device: descriptor }, accountToken)
@@ -275,10 +308,10 @@ describe('account and device authorization', () => {
     expect(replaced.status).toBe(403)
     expect(replaced.data.error.code).toBe('DEVICE_REVOKED')
 
-    // 重复撤销被墓碑拦截，不会被清除
+    // 重复撤销按账号可见设备过滤，墓碑仍保留并阻止重新登记
     const twice = await request(`/account/devices/${descriptor.deviceId}`, 'DELETE', undefined, accountToken)
-    expect(twice.status).toBe(403)
-    expect(twice.data.error.code).toBe('DEVICE_REVOKED')
+    expect(twice.status).toBe(404)
+    expect(twice.data.error.code).toBe('DEVICE_NOT_FOUND')
   })
   it('closes an online device socket and rejects its refresh token after revocation', async () => {
     const target = await device('host')
@@ -290,8 +323,8 @@ describe('account and device authorization', () => {
     expect(closeCode).toBe(4001)
     expect(closeReason.toString()).toBe('AUTH_INVALID')
     const refreshed = await request('/auth/refresh', 'POST', { deviceId: target.deviceId, refreshToken: target.refreshToken })
-    expect(refreshed.status).toBe(403)
-    expect(refreshed.data.error.code).toBe('DEVICE_REVOKED')
+    expect(refreshed.status).toBe(401)
+    expect(refreshed.data.error.code).toBe('AUTH_INVALID')
   })
   it('rejects revoking without an account session or for an unknown device', async () => {
     const anonymous = await request('/account/devices/does-not-exist', 'DELETE')
@@ -1691,7 +1724,7 @@ describe('stale link frame dropping and configurable rate limit', () => {
     }
   })
 
-  it('updates an existing host version in place across upgrades and keeps device removal restricted to Web account sessions', async () => {
+  it('updates an existing host version in place across upgrades and lets an authorized phone remove the account Host', async () => {
     const keys = generateKeyPair()
     const hostId = randomUUID()
     const initial = await request('/devices/register', 'POST', {
@@ -1747,12 +1780,14 @@ describe('stale link frame dropping and configurable rate limit', () => {
       harnessVersion: '1.0.0-rc.5',
     })
 
-    // Client device Bearer tokens must not delete other devices; removal stays Web-session-only.
+    // 手机（client 令牌）可删同账号 Host，但不能删其它手机；Web 会话仍可删任意自有设备。
     const clientDelete = await request(`/account/devices/${hostId}`, 'DELETE', undefined, client.accessToken)
-    expect(clientDelete.status).toBe(401)
-    expect(clientDelete.data.error.code).toBe('ACCOUNT_AUTH_REQUIRED')
+    expect(clientDelete.status).toBe(200)
+    const mobileAttempt = await request(`/account/devices/${client.deviceId}`, 'DELETE', undefined, client.accessToken)
+    expect(mobileAttempt.status).toBe(403)
+    expect(mobileAttempt.data.error.code).toBe('MEMBERSHIP_REQUIRED')
 
-    const webDelete = await request(`/account/devices/${hostId}`, 'DELETE', undefined, accountToken)
+    const webDelete = await request(`/account/devices/${client.deviceId}`, 'DELETE', undefined, accountToken)
     expect(webDelete.status).toBe(200)
   })
 })

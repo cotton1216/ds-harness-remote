@@ -15,6 +15,7 @@ import {
   passwordLoginChannel,
   redirectLoginChannelFor,
 } from '../services/login'
+import { IamLoginChannel } from '../services/login/iam-channel'
 import { serverSession } from '../services/server-session'
 import { DEFAULT_CHAT_APPEARANCE } from '../ui/theme'
 import {
@@ -59,13 +60,15 @@ import {
   trustHost,
 } from '../services/storage'
 import type { ServerConfig, WorkspaceShortcut } from '../types'
-import type { AppState, QrLoginStart, QrProviderList, StoreAccess } from './store-state'
+import type { AppState, LoginProviderCatalog, QrLoginStart, QrProviderList, StoreAccess } from './store-state'
 import { clearBrowseMemory, hostListScope, pruneHiddenOfflineHosts } from '../services/browse-memory'
 import { useAttentionStore } from './attention-store'
 import { initialData } from './store-state'
 
+const iamLoginChannel = new IamLoginChannel()
+
 type AccountActions = Pick<AppState,
-  'bootstrap' | 'requireReauth' | 'consumePendingAutoConnect' | 'configureServer' | 'selectServer' | 'startOAuth' | 'startGithubOAuth' | 'startGoogleOAuth' | 'startQQOAuth' | 'completeOAuth' | 'listQrProviders' | 'listLoginProviders' | 'startQrLogin' | 'pollQrLogin' | 'completeQrLogin' | 'refreshDevices' | 'trustDevice' | 'renameDevice' | 'forgetDevice' | 'resetLocalData' | 'signOut'>
+  'bootstrap' | 'requireReauth' | 'consumePendingAutoConnect' | 'configureServer' | 'selectServer' | 'startOAuth' | 'startGithubOAuth' | 'startGoogleOAuth' | 'startQQOAuth' | 'completeOAuth' | 'startIamLogin' | 'completeIamLogin' | 'listQrProviders' | 'listLoginProviders' | 'startQrLogin' | 'pollQrLogin' | 'completeQrLogin' | 'refreshDevices' | 'trustDevice' | 'renameDevice' | 'forgetDevice' | 'resetLocalData' | 'signOut'>
 
 export function createAccountActions({ set, get }: StoreAccess): AccountActions {
   let accountGeneration = 0
@@ -318,9 +321,65 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
       }
     },
 
+    async startIamLogin(input, redirectUri) {
+      set({ busyAction: 'oauth', error: undefined })
+      try {
+        const identity = get().identity
+        if (identity === undefined) throw new Error(zhCN.runtime.identityNotReady)
+        const context = await loginFlow.createContext(input, identity)
+        const url = await iamLoginChannel.prepare(context, redirectUri)
+        set({ pendingOAuthBaseUrl: context.baseUrl, pendingOAuthLoginMethod: 'iam', busyAction: undefined })
+        return url
+      } catch (error) {
+        set({
+          pendingOAuthBaseUrl: undefined,
+          pendingOAuthLoginMethod: undefined,
+          busyAction: undefined,
+          error: friendlyError(error),
+        })
+        return undefined
+      }
+    },
+
+    async completeIamLogin(callbackUrl) {
+      const baseUrl = get().pendingOAuthBaseUrl
+      if (baseUrl === undefined || get().pendingOAuthLoginMethod !== 'iam') {
+        // A callback without a live attempt (restart, another server) cannot be
+        // exchanged: the verifier only ever existed in memory.
+        set({
+          pendingOAuthBaseUrl: undefined,
+          pendingOAuthLoginMethod: undefined,
+          busyAction: undefined,
+          error: zhCN.errors.IAM_LOGIN_INTERRUPTED,
+        })
+        return false
+      }
+      set({ busyAction: 'server', error: undefined })
+      try {
+        const identity = get().identity
+        if (identity === undefined) throw new Error(zhCN.runtime.identityNotReady)
+        const context = await loginFlow.createContext(baseUrl, identity)
+        const outcome = await iamLoginChannel.complete(context, callbackUrl)
+        return await finalizeLogin(set, context.baseUrl, outcome)
+      } catch (error) {
+        set({
+          pendingOAuthBaseUrl: undefined,
+          pendingOAuthLoginMethod: undefined,
+          busyAction: undefined,
+          error: friendlyError(error),
+        })
+        return false
+      }
+    },
+
     async completeOAuth(token) {
       const baseUrl = get().pendingOAuthBaseUrl
       const loginMethod = get().pendingOAuthLoginMethod
+      // IAM sign-in resumes with a callback URL, never with a ready token.
+      if (loginMethod === 'iam') {
+        set({ pendingOAuthBaseUrl: undefined, pendingOAuthLoginMethod: undefined, busyAction: undefined })
+        return false
+      }
       const channel = redirectLoginChannelFor(loginMethod)
       if (baseUrl === undefined || token.length < 16) {
         set({ pendingOAuthBaseUrl: undefined, pendingOAuthLoginMethod: undefined, busyAction: undefined })
@@ -344,7 +403,19 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
         if (identity === undefined) throw new Error(zhCN.runtime.identityNotReady)
         const context = await loginFlow.createContext(input, identity)
         const providers = (await context.publicApi.oauthProviders())
-        return { baseUrl: context.baseUrl, providers } satisfies QrProviderList
+        // IAM discovery must not take the whole page down: an older relay or a
+        // transient config failure just means the IAM entry is not shown.
+        let iam
+        try {
+          iam = (await context.publicApi.authConfig()).oidc ?? undefined
+        } catch {
+          iam = undefined
+        }
+        return {
+          baseUrl: context.baseUrl,
+          providers,
+          ...(iam === undefined ? {} : { iam }),
+        } satisfies LoginProviderCatalog
       } catch (error) {
         set({ error: friendlyError(error) })
         return undefined
@@ -689,6 +760,8 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
     startGithubOAuth: input => redirect(() => actions.startGithubOAuth(input)),
     startGoogleOAuth: input => redirect(() => actions.startGoogleOAuth(input)),
     startQQOAuth: input => redirect(() => actions.startQQOAuth(input)),
+    startIamLogin: (input, redirectUri) => redirect(() => actions.startIamLogin(input, redirectUri)),
+    completeIamLogin: callbackUrl => login(() => actions.completeIamLogin(callbackUrl)),
     requireReauth: message => change(() => actions.requireReauth(message)),
     signOut: () => change(() => actions.signOut()),
     resetLocalData: () => change(() => actions.resetLocalData()),

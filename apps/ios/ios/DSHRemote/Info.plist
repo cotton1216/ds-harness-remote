@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>DSH Remote</string>
+	<string>如意AI</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -40,7 +40,8 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>dshremote</string>
-				<string>io.github.liguobao.dshremote</string>
+				<string>ruyiappios</string>
+				<string>io.github.liguobao.dshremote.iamsso</string>
 			</array>
 		</dict>
 	</array>
