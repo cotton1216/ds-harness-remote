@@ -89,6 +89,11 @@ const pairingSchema = z.object({
   lastPairedAt: z.number(),
   count: z.number().int().positive(),
 })
+const pairingBlockSchema = z.object({
+  hostId: z.string(),
+  clientId: z.string(),
+  blockedAt: z.number(),
+})
 const stateSchema = z.object({
   version: z.literal(2),
   accounts: z.record(z.string(), accountSchema),
@@ -97,6 +102,9 @@ const stateSchema = z.object({
   // 主机 ↔ 客户端最近一次成功建链的关系。历史状态没有该字段时按空表加载，
   // 不需要升版本，也不会把已有设备/令牌判成损坏。
   pairings: z.record(z.string(), pairingSchema).default({}),
+  // 管理台封禁的 Host↔Client 组合。封禁优先于账号成员/访客授权，
+  // 连接入口直接拒绝；历史状态缺字段时按空表加载。
+  pairingBlocks: z.record(z.string(), pairingBlockSchema).default({}),
 })
 export type SavedDevice = z.infer<typeof ownedDeviceSchema>
 type SavedToken = z.infer<typeof ownedTokenSchema>
@@ -148,9 +156,10 @@ export class Store {
         devices: Object.fromEntries(Object.entries(old.devices).map(([id, device]) => [id, { ...device, accountId }])),
         tokens: Object.fromEntries(Object.entries(old.tokens).map(([id, record]) => [id, { ...record, accountId }])),
         pairings: {},
+        pairingBlocks: {},
       }
     } else if (original !== undefined) this.state = stateSchema.parse(existing)
-    else this.state = { version: 2, accounts: {}, devices: {}, tokens: {}, pairings: {} }
+    else this.state = { version: 2, accounts: {}, devices: {}, tokens: {}, pairings: {}, pairingBlocks: {} }
     // 配置变更前验证全部旧记录，不能用令牌清理掩盖损坏的归属。
     for (const [id, entry] of Object.entries(this.state.accounts)) {
       if (id !== hash(entry.account)) throw new Error('Invalid stored account identity.')
@@ -542,6 +551,7 @@ export class Store {
   recordPairing(hostId: string, clientId: string, authorization: 'account' | 'guest'): void {
     const host = this.state.devices[hostId], client = this.state.devices[clientId]
     if (!host || !client || host.revoked || client.revoked) return
+    if (this.isPairingBlocked(hostId, clientId)) return
     if (host.descriptor.role !== 'host') return
     if (authorization === 'guest') {
       if (client.guestOf !== hostId) return
@@ -576,6 +586,39 @@ export class Store {
     return Object.values(this.state.pairings).filter(pairing => {
       const host = this.state.devices[pairing.hostId], client = this.state.devices[pairing.clientId]
       return !!host && !!client && !host.revoked && !client.revoked && host.accountId === accountId && client.accountId === accountId
+    })
+  }
+  /** 管理台封禁一组 Host↔Client：删掉已有关系并持久拒绝后续连接。 */
+  blockPairing(hostId: string, clientId: string): boolean {
+    const host = this.state.devices[hostId], client = this.state.devices[clientId]
+    if (!host || !client || host.revoked || client.revoked || host.descriptor.role !== 'host' || client.descriptor.role !== 'client') return false
+    const key = `${hostId}/${clientId}`
+    // 只允许封禁本账号设备，或这台 Host 已经配对过的访客手机；
+    // 避免账号会话拿任意外部设备 ID 写出一条自己列表里都看不见的记录。
+    if (host.accountId !== client.accountId && !Object.hasOwn(this.state.pairings, key)) return false
+    const pairingBlocks = { ...this.state.pairingBlocks, [key]: { hostId, clientId, blockedAt: Date.now() } }
+    const pairings = { ...this.state.pairings }
+    delete pairings[key]
+    this.commit({ ...this.state, pairings, pairingBlocks })
+    return true
+  }
+  unblockPairing(hostId: string, clientId: string): boolean {
+    const key = `${hostId}/${clientId}`
+    if (!Object.hasOwn(this.state.pairingBlocks, key)) return false
+    const pairingBlocks = { ...this.state.pairingBlocks }
+    delete pairingBlocks[key]
+    this.commit({ ...this.state, pairingBlocks })
+    return true
+  }
+  isPairingBlocked(hostId: string, clientId: string): boolean {
+    return Object.hasOwn(this.state.pairingBlocks, `${hostId}/${clientId}`)
+  }
+  /** 某个账号下已被封禁的 Host↔Client 组合。 */
+  pairingBlocksOfAccount(accountId: string): Array<{ hostId: string; clientId: string; blockedAt: number }> {
+    return Object.values(this.state.pairingBlocks).filter(block => {
+      const host = this.state.devices[block.hostId], client = this.state.devices[block.clientId]
+      // 封禁跟随 Host 的账号；访客手机的账号与 Host 不同，但也要能在管理台看到。
+      return !!host && !!client && !host.revoked && !client.revoked && host.accountId === accountId
     })
   }
   touch(id: string, clientVersion?: string, harnessVersion?: string): void {

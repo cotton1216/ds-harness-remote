@@ -700,8 +700,23 @@ export function createRemoteServer(config: Config) {
       const { items, nextCursor } = store.page(session.account, undefined, paginationCursor(requestUrl), paginationLimit(requestUrl))
       json(res, 200, { items: items.map(descriptor), nextCursor, serverUrl: url.origin, transport: 'webrtc' }); return
     }
-    // 手机端「解绑这台主机」：设备令牌只能删自己与指定 Host 的配对记录。
-    // 解绑不撤销账号成员身份，也不阻止用户之后手动重新连接；只清掉关系痕迹。
+    // 管理台「封禁指定手机访问这台 Host」：持久拒绝连接，并立即拆掉活动链路。
+    // 封禁优先于账号成员/访客授权；解除封禁不会自动恢复旧关系，手机需手动重连。
+    const pairingBlockMatch = /^\/api\/v1\/account\/pairings\/([^/]+)\/([^/]+)\/block$/.exec(path)
+    if ((method === 'POST' || method === 'DELETE') && pairingBlockMatch) {
+      const session = accountAuth(req)
+      const hostId = decodeURIComponent(pairingBlockMatch[1]!)
+      const clientId = decodeURIComponent(pairingBlockMatch[2]!)
+      const host = store.getOwned(hostId, session.accountId)
+      if (host.descriptor.role !== 'host') throw new ApiError('DEVICE_NOT_FOUND', 404)
+      if (method === 'POST') {
+        if (!store.blockPairing(hostId, clientId)) throw new ApiError('DEVICE_NOT_FOUND', 404)
+        const connectionsClosed = gateway.dropPairing(hostId, clientId, 'PAIRING_BLOCKED')
+        json(res, 200, { status: 'blocked', connectionsClosed }); return
+      }
+      if (!store.unblockPairing(hostId, clientId)) throw new ApiError('CONNECTION_NOT_FOUND', 404)
+      json(res, 200, { status: 'unblocked' }); return
+    }
     // 管理台「解除指定配对」：账号会话可以删自己账号下 Host 与任意手机的
     // 关系，包括访客码拉进来的手机；只删关系，不吊销设备身份。
     const adminUnpairMatch = /^\/api\/v1\/account\/pairings\/([^/]+)\/([^/]+)$/.exec(path)
@@ -716,6 +731,8 @@ export function createRemoteServer(config: Config) {
       if (!removed) throw new ApiError('CONNECTION_NOT_FOUND', 404)
       json(res, 200, { status: 'unpaired', connectionsClosed }); return
     }
+    // 手机端「解绑这台主机」：设备令牌只能删自己与指定 Host 的配对记录。
+    // 解绑不撤销账号成员身份，也不阻止用户之后手动重新连接；只清掉关系痕迹。
     const unpairMatch = /^\/api\/v1\/account\/pairings\/([^/]+)$/.exec(path)
     if (method === 'DELETE' && unpairMatch) {
       const source = deviceAuth(req)
@@ -733,15 +750,22 @@ export function createRemoteServer(config: Config) {
       const hosts = store.list(session.account).filter(d => d.descriptor.role === 'host')
       const clients = store.list(session.account).filter(d => d.descriptor.role === 'client')
       const pairings = store.pairingsOfAccount(session.accountId)
+      const blocks = store.pairingBlocksOfAccount(session.accountId)
       const grouped = new Map<string, typeof pairings>()
       for (const pairing of pairings) {
         const list = grouped.get(pairing.hostId) ?? []
         list.push(pairing); grouped.set(pairing.hostId, list)
       }
+      const groupedBlocks = new Map<string, typeof blocks>()
+      for (const block of blocks) {
+        const list = groupedBlocks.get(block.hostId) ?? []
+        list.push(block); groupedBlocks.set(block.hostId, list)
+      }
       const pairedClientIds = new Set(pairings.map(p => p.clientId))
+      const blockedClientIds = new Set(blocks.map(b => b.clientId))
       json(res, 200, {
-        // 只列真正有配对关系的 Host；解绑后空壳主机不再占据视图。
-        hosts: hosts.filter(host => grouped.has(host.descriptor.deviceId)).map(host => ({
+        // 有配对关系或有封禁记录的 Host 都保留；解绑且未封禁的空壳主机不占视图。
+        hosts: hosts.filter(host => grouped.has(host.descriptor.deviceId) || groupedBlocks.has(host.descriptor.deviceId)).map(host => ({
           host: descriptor(host),
           clients: (grouped.get(host.descriptor.deviceId) ?? [])
             .sort((a, b) => b.lastPairedAt - a.lastPairedAt)
@@ -752,9 +776,15 @@ export function createRemoteServer(config: Config) {
               lastPairedAt: pairing.lastPairedAt,
               count: pairing.count,
             })),
+          blockedClients: (groupedBlocks.get(host.descriptor.deviceId) ?? [])
+            .sort((a, b) => b.blockedAt - a.blockedAt)
+            .map(block => ({
+              device: descriptor(store.get(block.clientId)),
+              blockedAt: block.blockedAt,
+            })),
         })),
-        // 同账号但还没和任何 Host 建过链的手机，单独列出，方便看出「有设备但没配对」。
-        unpairedClients: clients.filter(d => !pairedClientIds.has(d.descriptor.deviceId)).map(descriptor),
+        // 已封禁的手机在对应 Host 下展示，不再重复出现在未配对列表。
+        unpairedClients: clients.filter(d => !pairedClientIds.has(d.descriptor.deviceId) && !blockedClientIds.has(d.descriptor.deviceId)).map(descriptor),
       }); return
     }
     // 已登录的账号会话、或**已授权的设备**都可以发码。

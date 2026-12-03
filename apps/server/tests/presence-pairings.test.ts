@@ -86,5 +86,26 @@ describe('客户端心跳与主机配对视图', () => {
     expect(afterAdminUnpair.data.unpairedClients.map((d: any) => d.deviceId)).toContain(phone.descriptor.deviceId)
     const devicesAfterAdminUnpair = await call('/account/devices', 'GET', undefined, host.session)
     expect(devicesAfterAdminUnpair.data.items.map((d: any) => d.deviceId)).toContain(phone.descriptor.deviceId)
+
+    // 封禁是持久关系级拒绝：删掉配对并把手机归到这台 Host 的封禁名单，
+    // 手机不会回到未配对列表；即使底层再写入配对记录也保持封禁。
+    const block = await call(`/account/pairings/${host.descriptor.deviceId}/${phone.descriptor.deviceId}/block`, 'POST', undefined, host.session)
+    expect(block.status, JSON.stringify(block.data)).toBe(200)
+    app!.store.recordPairing(host.descriptor.deviceId, phone.descriptor.deviceId, 'account')
+    const blockedView = await call('/account/pairings', 'GET', undefined, host.session)
+    expect(blockedView.data.hosts).toHaveLength(1)
+    expect(blockedView.data.hosts[0].clients).toHaveLength(0)
+    expect(blockedView.data.hosts[0].blockedClients).toHaveLength(1)
+    expect(blockedView.data.hosts[0].blockedClients[0].device.deviceId).toBe(phone.descriptor.deviceId)
+    expect(blockedView.data.unpairedClients.map((d: any) => d.deviceId)).not.toContain(phone.descriptor.deviceId)
+    expect(app!.store.isPairingBlocked(host.descriptor.deviceId, phone.descriptor.deviceId)).toBe(true)
+
+    // 解封只解除拒绝，不恢复旧配对；手机回到未配对列表，需要自己再连一次。
+    const unblock = await call(`/account/pairings/${host.descriptor.deviceId}/${phone.descriptor.deviceId}/block`, 'DELETE', undefined, host.session)
+    expect(unblock.status, JSON.stringify(unblock.data)).toBe(200)
+    const unblockedView = await call('/account/pairings', 'GET', undefined, host.session)
+    expect(unblockedView.data.hosts).toHaveLength(0)
+    expect(unblockedView.data.unpairedClients.map((d: any) => d.deviceId)).toContain(phone.descriptor.deviceId)
+    expect(app!.store.isPairingBlocked(host.descriptor.deviceId, phone.descriptor.deviceId)).toBe(false)
   })
 })

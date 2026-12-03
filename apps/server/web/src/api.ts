@@ -9,7 +9,8 @@ export interface DevicePairing {
   device: Device; authorization: 'account' | 'guest';
   firstPairedAt: number; lastPairedAt: number; count: number;
 }
-export interface PairingHost { host: Device; clients: DevicePairing[] }
+export interface PairingBlock { device: Device; blockedAt: number }
+export interface PairingHost { host: Device; clients: DevicePairing[]; blockedClients: PairingBlock[] }
 export interface PairingList { hosts: PairingHost[]; unpairedClients: Device[] }
 export class RequestError extends Error {
   constructor(message: string, readonly status: number) { super(message) }

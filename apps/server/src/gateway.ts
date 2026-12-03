@@ -588,6 +588,11 @@ export class Gateway {
       if (guestOf !== undefined) {
         if (guestOf !== request.hostDeviceId || !this.store.guestMayLink(peer.id, request.hostDeviceId)) throw new ApiError('MEMBERSHIP_REQUIRED')
       } else if (!this.store.owns(request.hostDeviceId, accountId)) throw new ApiError('MEMBERSHIP_REQUIRED')
+      // 管理台封禁优先于账号/访客授权：直接回不可重试错误，不创建 pending link。
+      if (this.store.isPairingBlocked(request.hostDeviceId, peer.id)) {
+        this.send(peer, createControlFrame('error', { code: 'PAIRING_BLOCKED', message: 'This client is blocked by the host administrator.', retryable: false }))
+        return
+      }
       const host = this.peers.get(request.hostDeviceId)
       if (!host || host.role !== 'host') { this.send(peer, createControlFrame('error', { code: 'HOST_OFFLINE', message: 'Host is offline.', retryable: true })); return }
       this.store.get(host.id)

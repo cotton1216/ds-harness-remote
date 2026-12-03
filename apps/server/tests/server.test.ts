@@ -205,6 +205,23 @@ describe('account and device authorization', () => {
     expect((await request('/devices', 'GET', undefined, client.accessToken)).data.items[0].name).toBe('书房电脑')
     expect((await rename(accountToken)).status).toBe(200)
   })
+  it('blocks a phone from connecting to a host until an administrator unblocks it', async () => {
+    const hostDevice = await device('host')
+    const clientDevice = await device('client')
+    const host = await socket(hostDevice)
+    await host.next('hello.ack')
+    const client = await socket(clientDevice)
+    await client.next('hello.ack')
+    const path = `/account/pairings/${hostDevice.deviceId}/${clientDevice.deviceId}/block`
+
+    expect((await request(path, 'POST', undefined, accountToken)).status).toBe(200)
+    client.send('connect.request', { hostDeviceId: hostDevice.deviceId, preferredTransports: ['relay'] })
+    expect(await client.next('error')).toMatchObject({ code: 'PAIRING_BLOCKED', retryable: false })
+
+    expect((await request(path, 'DELETE', undefined, accountToken)).status).toBe(200)
+    client.send('connect.request', { hostDeviceId: hostDevice.deviceId, preferredTransports: ['relay'] })
+    expect((await host.next('connect.incoming')).clientDeviceId).toBe(clientDevice.deviceId)
+  })
   it('lets an authorized phone revoke its account Host and rejects other targets', async () => {
     const host = await device('host')
     const client = await device('client')

@@ -1,6 +1,6 @@
 // Simplified upstream HostsPage + product AppHeader. No remote/open/admin actions.
 import { Alert, Button, Card, Collapse, Empty, Input, Layout, Popconfirm, Space, Table, Tag, Typography } from 'antd'
-import { CloudServerOutlined, DeleteOutlined, DesktopOutlined, DisconnectOutlined, EditOutlined, LinkOutlined, MobileOutlined, WifiOutlined } from '@ant-design/icons'
+import { CloudServerOutlined, DeleteOutlined, DesktopOutlined, DisconnectOutlined, EditOutlined, LinkOutlined, MobileOutlined, StopOutlined, WifiOutlined } from '@ant-design/icons'
 import type { TableColumnsType } from 'antd'
 import { useCallback, useEffect, useState } from 'react'
 import { api, RequestError, type Device, type DeviceList, type PairingList } from './api'
@@ -51,6 +51,8 @@ export function DevicesPage({ account, onSignedOut }: { account: string; onSigne
   const [savingName, setSavingName] = useState(false)
   const [removing, setRemoving] = useState('')
   const [unlinking, setUnlinking] = useState('')
+  const [blocking, setBlocking] = useState('')
+  const [unblocking, setUnblocking] = useState('')
   const [cleaning, setCleaning] = useState(false)
   const load = useCallback(async () => {
     setLoading(true); setError('')
@@ -91,6 +93,28 @@ export function DevicesPage({ account, onSignedOut }: { account: string; onSigne
       if (err instanceof RequestError && err.status === 401) onSignedOut()
       else setError(err instanceof Error ? err.message : '解除配对失败，请重试。')
     } finally { setUnlinking('') }
+  }
+  async function blockPairing(hostId: string, clientId: string) {
+    const key = `${hostId}/${clientId}`
+    setBlocking(key); setError('')
+    try {
+      await api(`/account/pairings/${encodeURIComponent(hostId)}/${encodeURIComponent(clientId)}/block`, {})
+      await load()
+    } catch (err) {
+      if (err instanceof RequestError && err.status === 401) onSignedOut()
+      else setError(err instanceof Error ? err.message : '封禁失败，请重试。')
+    } finally { setBlocking('') }
+  }
+  async function unblockPairing(hostId: string, clientId: string) {
+    const key = `${hostId}/${clientId}`
+    setUnblocking(key); setError('')
+    try {
+      await api(`/account/pairings/${encodeURIComponent(hostId)}/${encodeURIComponent(clientId)}/block`, undefined, 'DELETE')
+      await load()
+    } catch (err) {
+      if (err instanceof RequestError && err.status === 401) onSignedOut()
+      else setError(err instanceof Error ? err.message : '解封失败，请重试。')
+    } finally { setUnblocking('') }
   }
   async function cleanOffline() {
     const targets = (result?.items ?? []).filter(d => !d.online)
@@ -148,14 +172,14 @@ export function DevicesPage({ account, onSignedOut }: { account: string; onSigne
     },
   ]
 
-  const pairingItems = (pairings?.hosts ?? []).map(({ host, clients }) => ({
+  const pairingItems = (pairings?.hosts ?? []).map(({ host, clients, blockedClients }) => ({
     key: host.deviceId,
     label: <div className="pair-host-head">
       <div className="pair-host-identity">
         <StatusDot online={host.online} />
         <div className="pair-host-copy">
           <div className="pair-host-name-line"><Text strong ellipsis className="pair-host-name">{host.name}</Text><Tag bordered={false}>Host</Tag></div>
-          <Text type="secondary" className="pair-host-meta">{platformName(host.platform)} · {clients.length} 台手机 · {host.online ? '在线' : '离线'}</Text>
+          <Text type="secondary" className="pair-host-meta">{platformName(host.platform)} · {clients.length} 台手机{blockedClients.length ? ` · ${blockedClients.length} 台封禁` : ''} · {host.online ? '在线' : '离线'}</Text>
         </div>
       </div>
       <div className="pair-host-side">
@@ -176,17 +200,52 @@ export function DevicesPage({ account, onSignedOut }: { account: string; onSigne
           <div className="pair-phone-side">
             <Tag color={authorization === 'guest' ? 'gold' : 'blue'}>{authorization === 'guest' ? '访客码' : '同账号'}</Tag>
             <span className="pair-phone-time">最近配对 {timeText(lastPairedAt)} · 共 {count} 次</span>
-            <Popconfirm
-              title="解除配对"
-              description={`解除“${device.name}”与“${host.name}”的配对？当前连接会断开，手机端需要重新手动连接这台主机。`}
-              okText="解除" cancelText="取消" okButtonProps={{ danger: true }}
-              onConfirm={() => void removePairing(host.deviceId, device.deviceId)}
-            >
-              <Button type="text" size="small" danger loading={unlinking === `${host.deviceId}/${device.deviceId}`} aria-label={`解除 ${device.name} 与 ${host.name} 的配对`}>解除</Button>
-            </Popconfirm>
+            <div className="pair-phone-actions">
+              <Popconfirm
+                title="解除配对"
+                description={`解除“${device.name}”与“${host.name}”的配对？当前连接会断开，手机端需要重新手动连接这台主机。`}
+                okText="解除" cancelText="取消" okButtonProps={{ danger: true }}
+                onConfirm={() => void removePairing(host.deviceId, device.deviceId)}
+              >
+                <Button type="text" size="small" danger loading={unlinking === `${host.deviceId}/${device.deviceId}`} aria-label={`解除 ${device.name} 与 ${host.name} 的配对`}>解除</Button>
+              </Popconfirm>
+              <Popconfirm
+                title="封禁这台手机"
+                description={`封禁后“${device.name}”将无法再连接“${host.name}”，当前连接会立即断开；解除封禁后仍需手机端手动重连。`}
+                okText="封禁" cancelText="取消" okButtonProps={{ danger: true }}
+                onConfirm={() => void blockPairing(host.deviceId, device.deviceId)}
+              >
+                <Button type="text" size="small" danger icon={<StopOutlined />} loading={blocking === `${host.deviceId}/${device.deviceId}`} aria-label={`封禁 ${device.name} 连接 ${host.name}`}>封禁</Button>
+              </Popconfirm>
+            </div>
           </div>
         </div>
       ))}
+      {blockedClients.map(({ device, blockedAt }) => (
+        <div className="pair-phone-row is-blocked" key={`blocked:${device.deviceId}`}>
+          <div className="pair-phone-main">
+            <span className="pair-phone-icon is-blocked"><StopOutlined /></span>
+            <div className="pair-phone-copy">
+              <div className="pair-phone-name-line"><Text strong className="selfhost-device-name">{device.name}</Text><Tag color="red">已封禁</Tag></div>
+              <Text type="secondary">{platformName(device.platform)} · {device.online ? '在线' : '离线'} · 连接这台主机会被拒绝</Text>
+            </div>
+          </div>
+          <div className="pair-phone-side">
+            <span className="pair-phone-time">封禁于 {timeText(blockedAt)}</span>
+            <div className="pair-phone-actions">
+              <Popconfirm
+                title="解除封禁"
+                description={`解封后“${device.name}”可以重新连接“${host.name}”，但不会自动恢复配对关系，需要手机端手动连接。`}
+                okText="解封" cancelText="取消"
+                onConfirm={() => void unblockPairing(host.deviceId, device.deviceId)}
+              >
+                <Button type="text" size="small" loading={unblocking === `${host.deviceId}/${device.deviceId}`} aria-label={`解除封禁 ${device.name} 连接 ${host.name}`}>解封</Button>
+              </Popconfirm>
+            </div>
+          </div>
+        </div>
+      ))}
+      {!clients.length && !blockedClients.length && <div className="pair-empty"><Text type="secondary">这台主机当前没有手机配对</Text></div>}
     </div>,
   }))
 

@@ -20,7 +20,7 @@
 .selfhost-address, .selfhost-account { overflow-wrap: anywhere; }
 .selfhost-address code { white-space: normal; }
 .workspace-page-header > div { min-width: 0; }
-.selfhost-device-name { display: inline-block; max-width: 240px; overflow-wrap: anywhere; }
+.selfhost-device-name { display: inline-block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .selfhost-caption { margin-top: 20px; }
 
 /* Home */
@@ -1517,7 +1517,7 @@
   border-bottom: 1px dashed var(--color-border-subtle, #e6e9ef);
 }
 .pair-phone-row:last-child { padding-bottom: 3px; border-bottom: 0; }
-.pair-phone-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pair-phone-main { display: flex; flex: 1 1 auto; align-items: center; gap: 10px; min-width: 0; }
 .pair-phone-icon {
   display: inline-flex;
   flex: 0 0 32px;
@@ -1531,9 +1531,12 @@
   border-radius: 9px;
 }
 .pair-phone-icon.is-host { color: #12805c; background: rgba(18, 128, 92, 0.09); }
-.pair-phone-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pair-phone-copy { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
 .pair-phone-name-line { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .pair-phone-side { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+.pair-phone-actions { display: inline-flex; align-items: center; gap: 2px; }
+.pair-phone-row.is-blocked { background: linear-gradient(90deg, rgba(216, 58, 58, 0.055), transparent 78%); }
+.pair-phone-icon.is-blocked { color: #c33b3b; background: rgba(195, 59, 59, 0.1); }
 .pair-phone-time { color: var(--color-text-muted); font-size: 11px; white-space: nowrap; }
 
 .pair-empty { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 22px 0; color: var(--color-text-muted); }
@@ -1556,9 +1559,10 @@
   .pair-stat strong { font-size: 21px; }
   .pair-aside { display: flex; }
   .pair-phone-row { flex-direction: column; align-items: flex-start; gap: 8px; padding-left: 0; }
-  .pair-phone-row { position: relative; padding-right: 44px; }
+  .pair-phone-row { position: relative; padding-right: 92px; }
   .pair-phone-side { width: 100%; padding-left: 42px; flex-wrap: nowrap; }
-  .pair-phone-side .ant-btn { position: absolute; top: 10px; right: 0; margin: 0; }
+  .pair-phone-side .ant-btn { margin: 0; }
+  .pair-phone-actions { position: absolute; top: 10px; right: 0; }
   .pair-phone-time { white-space: nowrap; }
   .pair-host-side { display: none; }
   .selfhost-device-name { max-width: 150px; }
