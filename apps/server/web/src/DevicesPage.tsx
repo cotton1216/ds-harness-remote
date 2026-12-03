@@ -1,6 +1,6 @@
 // Simplified upstream HostsPage + product AppHeader. No remote/open/admin actions.
-import { Alert, Button, Card, Empty, Input, Layout, Popconfirm, Space, Table, Tag, Typography } from 'antd'
-import { DeleteOutlined, EditOutlined } from '@ant-design/icons'
+import { Alert, Button, Card, Collapse, Empty, Input, Layout, Popconfirm, Space, Table, Tag, Typography } from 'antd'
+import { CloudServerOutlined, DeleteOutlined, DesktopOutlined, DisconnectOutlined, EditOutlined, LinkOutlined, MobileOutlined, WifiOutlined } from '@ant-design/icons'
 import type { TableColumnsType } from 'antd'
 import { useCallback, useEffect, useState } from 'react'
 import { api, RequestError, type Device, type DeviceList, type PairingList } from './api'
@@ -12,6 +12,7 @@ type DeviceGroup = { key: string; name: string; platform: string; online: boolea
 type DeviceRow = Device | DeviceGroup
 const isGroup = (d: DeviceRow): d is DeviceGroup => 'key' in d
 const platformName = (platform: string) => ({ darwin: 'macOS', win32: 'Windows', linux: 'Linux', android: 'Android', ios: 'iOS' })[platform] ?? platform
+const timeText = (value?: number) => value ? new Date(value).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'
 // 同一台桌面机在同一进程里注册了 Host 和 Client 两条身份。后台按名称合并成
 // 一行「桌面双身份」，展开后仍能分别改名/删除，避免看起来像两台设备。
 function groupDevices(items: Device[]): DeviceRow[] {
@@ -33,6 +34,11 @@ function groupDevices(items: Device[]): DeviceRow[] {
   }
   return rows.sort((a, b) => Number(isGroup(b) ? b.online : b.online) - Number(isGroup(a) ? a.online : a.online))
 }
+
+function StatusDot({ online }: { online: boolean }) {
+  return <span className={`host-status-dot ${online ? 'is-online' : ''}`} aria-hidden="true" />
+}
+
 export function DevicesPage({ account, onSignedOut }: { account: string; onSignedOut: () => void }) {
   const [result, setResult] = useState<DeviceList>()
   const [pairings, setPairings] = useState<PairingList>()
@@ -81,51 +87,130 @@ export function DevicesPage({ account, onSignedOut }: { account: string; onSigne
     finally { setLoggingOut(false) }
   }
   const devices = groupDevices(result?.items ?? [])
+  const allHosts = (result?.items ?? []).filter(d => d.role === 'host')
+  const pairedHostIds = new Set(pairings?.hosts.map(p => p.host.deviceId) ?? [])
+  const unpairedHosts = allHosts.filter(h => !pairedHostIds.has(h.deviceId))
+  const unpairedPhones = pairings?.unpairedClients ?? []
+  const pairCount = pairings?.hosts.reduce((n, h) => n + h.clients.length, 0) ?? 0
+  const onlineHosts = allHosts.filter(h => h.online).length
+  const unpairedCount = unpairedHosts.length + unpairedPhones.length
+
+  const nameCell = (d: DeviceRow) => isGroup(d)
+    ? <Space size={8}><StatusDot online={d.online} /><Text strong className="selfhost-device-name">{d.name}</Text><Tag color="blue">桌面双身份</Tag></Space>
+    : renaming?.deviceId === d.deviceId
+    ? <Space size={6} wrap>
+        <Input size="small" value={newName} autoFocus maxLength={80} style={{ width: 180 }} onChange={event => setNewName(event.target.value)} onPressEnter={() => void submitRename()} onKeyDown={event => { if (event.key === 'Escape') setRenaming(undefined) }} />
+        <Button size="small" type="primary" loading={savingName} onClick={() => void submitRename()}>保存</Button>
+        <Button size="small" onClick={() => setRenaming(undefined)}>取消</Button>
+      </Space>
+    : <Space size={8}><StatusDot online={d.online} /><Text strong className="selfhost-device-name">{d.name}</Text><Button type="text" size="small" icon={<EditOutlined />} aria-label="修改设备名称" onClick={() => { setRenaming(d); setNewName(d.name) }} /></Space>
+
   const columns: TableColumnsType<DeviceRow> = [
-    {
-      title: '设备名称', dataIndex: 'name', key: 'name', render: (name: string, d) => isGroup(d)
-        ? <Space size={8}><span className={`host-status-dot ${d.online ? 'is-online' : ''}`} /><Text strong className="selfhost-device-name">{name}</Text><Tag color="blue">桌面双身份</Tag></Space>
-        : renaming?.deviceId === d.deviceId
-        ? <Space size={6}>
-            <Input size="small" value={newName} autoFocus maxLength={80} style={{ width: 200 }} onChange={event => setNewName(event.target.value)} onPressEnter={() => void submitRename()} onKeyDown={event => { if (event.key === 'Escape') setRenaming(undefined) }} />
-            <Button size="small" type="primary" loading={savingName} onClick={() => void submitRename()}>保存</Button>
-            <Button size="small" onClick={() => setRenaming(undefined)}>取消</Button>
-          </Space>
-        : <Space size={10}><span className={`host-status-dot ${d.online ? 'is-online' : ''}`} /><Text strong className="selfhost-device-name">{name}</Text><Button type="text" size="small" icon={<EditOutlined />} aria-label="修改设备名称" onClick={() => { setRenaming(d); setNewName(d.name) }} /></Space>,
-    },
-    { title: '状态', dataIndex: 'online', key: 'online', render: (online: boolean) => online ? <Tag color="green">在线</Tag> : <Tag>离线</Tag> },
-    { title: '角色', key: 'role', render: (_: unknown, d) => isGroup(d) ? <Space size={4}><Tag>Host</Tag><Tag>客户端</Tag></Space> : <Tag>{d.role === 'host' ? 'Host' : '客户端'}</Tag> },
-    { title: '系统', dataIndex: 'platform', key: 'platform', render: (platform: string) => platformName(platform) },
-    { title: '客户端版本', key: 'clientVersion', render: (_: unknown, d) => isGroup(d) ? <Text type="secondary">{d.client.clientVersion} / {d.host.clientVersion}</Text> : d.clientVersion },
-    { title: '工作端版本', key: 'harnessVersion', render: (_: unknown, d) => isGroup(d) ? (d.host.harnessVersion || '—') : (d.harnessVersion || '—') },
+    { title: '设备名称', dataIndex: 'name', key: 'name', render: (_: string, d) => nameCell(d) },
+    { title: '状态', dataIndex: 'online', key: 'online', responsive: ['sm'], render: (online: boolean) => online ? <Tag color="green">在线</Tag> : <Tag>离线</Tag> },
+    { title: '角色', key: 'role', responsive: ['md'], render: (_: unknown, d) => isGroup(d) ? <Space size={4}><Tag>Host</Tag><Tag>客户端</Tag></Space> : <Tag>{d.role === 'host' ? 'Host' : '客户端'}</Tag> },
+    { title: '系统', dataIndex: 'platform', key: 'platform', responsive: ['md'], render: (platform: string) => platformName(platform) },
+    { title: '客户端版本', key: 'clientVersion', responsive: ['lg'], render: (_: unknown, d) => isGroup(d) ? <Text type="secondary">{d.client.clientVersion} / {d.host.clientVersion}</Text> : d.clientVersion },
+    { title: '工作端版本', key: 'harnessVersion', responsive: ['lg'], render: (_: unknown, d) => isGroup(d) ? (d.host.harnessVersion || '—') : (d.harnessVersion || '—') },
     {
       title: '操作', key: 'actions', render: (_: unknown, d) => isGroup(d) ? <Text type="secondary">展开后按身份处理</Text> : <Popconfirm title="删除设备" description={`删除后“${d.name}”需要重新登录才能再次连接，确定删除？`} okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => removeDevice(d)}>
         <Button type="text" size="small" danger icon={<DeleteOutlined />} loading={removing === d.deviceId} disabled={Boolean(removing) && removing !== d.deviceId} aria-label={`删除设备 ${d.name}`}>删除</Button>
       </Popconfirm>,
     },
   ]
+
+  const pairingItems = (pairings?.hosts ?? []).map(({ host, clients }) => ({
+    key: host.deviceId,
+    label: <div className="pair-host-head">
+      <div className="pair-host-identity">
+        <StatusDot online={host.online} />
+        <div className="pair-host-copy">
+          <div className="pair-host-name-line"><Text strong ellipsis className="pair-host-name">{host.name}</Text><Tag bordered={false}>Host</Tag></div>
+          <Text type="secondary" className="pair-host-meta">{platformName(host.platform)} · {clients.length} 台手机 · {host.online ? '在线' : '离线'}</Text>
+        </div>
+      </div>
+      <div className="pair-host-side">
+        <span className={`pair-host-state ${host.online ? 'is-online' : ''}`}>{host.online ? '在线' : '离线'}</span>
+        <Text type="secondary" className="pair-host-time">最近活跃 {timeText(host.lastSeenAt)}</Text>
+      </div>
+    </div>,
+    children: <div className="pair-phone-list">
+      {clients.map(({ device, authorization, lastPairedAt, count }) => (
+        <div className="pair-phone-row" key={device.deviceId}>
+          <div className="pair-phone-main">
+            <span className="pair-phone-icon"><MobileOutlined /></span>
+            <div className="pair-phone-copy">
+              <div className="pair-phone-name-line"><Text strong className="selfhost-device-name">{device.name}</Text><Tag color={device.online ? 'green' : undefined}>{device.online ? '在线' : '离线'}</Tag></div>
+              <Text type="secondary">{platformName(device.platform)} · 客户端 {device.clientVersion}</Text>
+            </div>
+          </div>
+          <div className="pair-phone-side">
+            <Tag color={authorization === 'guest' ? 'gold' : 'blue'}>{authorization === 'guest' ? '访客码' : '同账号'}</Tag>
+            <span className="pair-phone-time">最近配对 {timeText(lastPairedAt)} · 共 {count} 次</span>
+          </div>
+        </div>
+      ))}
+    </div>,
+  }))
+
+  const identityTable = (group: DeviceGroup) => <Table<Device>
+    rowKey="deviceId"
+    size="small"
+    pagination={false}
+    dataSource={group.children}
+    columns={[
+      { title: '设备名称', dataIndex: 'name', key: 'name' },
+      { title: '状态', dataIndex: 'online', key: 'online', render: (online: boolean) => online ? '在线' : '离线' },
+      { title: '角色', key: 'role', render: (_: unknown, child: Device) => child.role === 'host' ? 'Host' : '客户端' },
+      { title: '客户端版本', dataIndex: 'clientVersion', key: 'clientVersion', responsive: ['md'] },
+      {
+        title: '操作', key: 'actions', render: (_: unknown, child: Device) => (
+          <Popconfirm title="删除身份" description={`删除“${child.name}”的${child.role === 'host' ? ' Host' : '客户端'}身份？`} okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => removeDevice(child)}>
+            <Button type="text" size="small" danger loading={removing === child.deviceId}>删除</Button>
+          </Popconfirm>
+        ),
+      },
+    ]}
+  />
+
+
   return <>
     <Layout.Header className="topbar product-topbar"><div className="topbar-inner"><div className="topbar-brand-group is-product"><a className="topbar-brand" href="/" aria-label="返回首页"><img className="topbar-brand-mark" src="/brand-ruyi.png" alt="" width="40" height="40" /><span className="topbar-brand-copy"><Title level={3}>如意 AI</Title><small>安全远程访问</small></span></a></div><div className="topbar-actions"><ThemeToggle /><Button type="text" loading={loggingOut} onClick={() => void logout()}>退出登录</Button></div></div></Layout.Header>
     <Layout.Content className="product-content selfhost-content" id="main-content">
       <div className="app-area"><div className="workspace-view"><div className="hosts-page">
-        <header className="workspace-page-header"><div><Title level={2}>我的设备</Title><Paragraph className="selfhost-account">{account}</Paragraph></div><Space className="workspace-page-actions" wrap><Button onClick={() => void load()} loading={loading}>刷新</Button></Space></header>
+        <header className="workspace-page-header"><div><Title level={2}>设备与配对</Title><Paragraph className="selfhost-account">{account} · 以主机为中心查看手机配对关系</Paragraph></div><Space className="workspace-page-actions" wrap><Button onClick={() => void load()} loading={loading}>刷新</Button></Space></header>
         {error && <Alert className="selfhost-error" type="error" showIcon message={error} />}
-        <Card className="page-card selfhost-connection" title="服务地址"><Paragraph><Text code className="selfhost-address">{result?.serverUrl ?? '加载中…'}</Text></Paragraph><Paragraph>Host 和客户端使用此地址。</Paragraph></Card>
-        <Card className="page-card hosts-list-card" title="设备状态" extra={result ? <Text type="secondary">{devices.filter(d => d.online).length} / {devices.length} 台在线</Text> : undefined}>
-          {!error && !loading && !devices.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无设备" /> : <Table<DeviceRow> rowKey={d => isGroup(d) ? `group:${d.key}` : d.deviceId} columns={columns} dataSource={devices} loading={loading} pagination={false} scroll={{ x: 'max-content' }} expandable={{ rowExpandable: d => isGroup(d), expandedRowRender: d => isGroup(d) ? <Table<Device> rowKey="deviceId" size="small" pagination={false} dataSource={d.children} columns={[{ title: '设备名称', dataIndex: 'name', key: 'name' }, { title: '状态', dataIndex: 'online', key: 'online', render: (online: boolean) => online ? '在线' : '离线' }, { title: '角色', key: 'role', render: (_: unknown, child: Device) => child.role === 'host' ? 'Host' : '客户端' }, { title: '客户端版本', dataIndex: 'clientVersion', key: 'clientVersion' }, { title: '操作', key: 'actions', render: (_: unknown, child: Device) => <Popconfirm title="删除身份" description={`删除“${child.name}”的${child.role === 'host' ? ' Host' : '客户端'}身份？`} okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => removeDevice(child)}><Button type="text" size="small" danger loading={removing === child.deviceId}>删除</Button></Popconfirm> }]} /> : null }} />}
-        </Card>
-        <Card className="page-card hosts-list-card" title="主机与手机配对" extra={pairings ? <Text type="secondary">{pairings.hosts.reduce((n, h) => n + h.clients.length, 0)} 条配对关系</Text> : undefined}>
-          {!pairings?.hosts.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有主机注册" /> : pairings.hosts.map(({ host, clients }) =>
-            <div key={host.deviceId} style={{ padding: '14px 0', borderBottom: '1px solid var(--dsh-border, #e5e7eb)' }}>
-              <Space size={8} wrap><span className={`host-status-dot ${host.online ? 'is-online' : ''}`} /><Text strong>{host.name}</Text><Tag>Host</Tag><Text type="secondary">{platformName(host.platform)} · {clients.length} 台手机</Text></Space>
-              <div style={{ marginTop: 8, paddingLeft: 18 }}>
-                {clients.length === 0 ? <Text type="secondary">还没有手机连接过这台主机。</Text> : clients.map(({ device, authorization, lastPairedAt, count }) =>
-                  <div key={device.deviceId} style={{ marginBottom: 6 }}>
-                    <Space size={6} wrap><span className={`host-status-dot ${device.online ? 'is-online' : ''}`} /><Text>{device.name}</Text><Tag color={device.online ? 'green' : undefined}>{device.online ? '在线' : '离线'}</Tag><Tag color={authorization === 'guest' ? 'gold' : 'blue'}>{authorization === 'guest' ? '访客码' : '同账号'}</Tag><Text type="secondary">最近配对 {new Date(lastPairedAt).toLocaleString('zh-CN')} · 共 {count} 次</Text></Space>
-                  </div>)}
-              </div>
-            </div>)}
-          {pairings?.unpairedClients.length ? <div style={{ paddingTop: 14 }}><Text strong>尚未配对的手机</Text><div style={{ marginTop: 8 }}><Space size={[6, 6]} wrap>{pairings.unpairedClients.map(d => <Tag key={d.deviceId}>{d.name}{d.online ? ' · 在线' : ''}</Tag>)}</Space></div></div> : null}
+
+        <div className="pair-stats">
+          <div className="pair-stat"><span className="pair-stat-icon is-host"><DesktopOutlined /></span><div><strong>{allHosts.length}</strong><span>主机</span></div></div>
+          <div className="pair-stat"><span className="pair-stat-icon is-online"><WifiOutlined /></span><div><strong>{onlineHosts}</strong><span>在线主机</span></div></div>
+          <div className="pair-stat"><span className="pair-stat-icon is-link"><LinkOutlined /></span><div><strong>{pairCount}</strong><span>配对关系</span></div></div>
+          <div className="pair-stat"><span className="pair-stat-icon is-idle"><DisconnectOutlined /></span><div><strong>{unpairedCount}</strong><span>未配对设备</span></div></div>
+        </div>
+
+        <div className="pair-layout">
+          <Card className="page-card pairing-card" title={<Space size={8}><DesktopOutlined /><span>主机与手机配对</span></Space>} extra={pairings ? <Text type="secondary">{pairings.hosts.length} 台主机 · {pairCount} 条关系</Text> : undefined}>
+            {loading && !pairings ? <div className="pair-empty">正在读取配对关系…</div> : !pairingItems.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有主机与手机完成配对" /> :
+              <Collapse className="pair-collapse" ghost accordion bordered={false} defaultActiveKey={pairingItems[0]?.key} expandIconPosition="end" items={pairingItems} />}
+          </Card>
+
+          <aside className="pair-aside">
+            <Card className="page-card unpaired-card" title={<Space size={8}><DisconnectOutlined /><span>未配对设备</span></Space>} extra={<Text type="secondary">{unpairedCount} 台</Text>}>
+              {!unpairedCount ? <div className="pair-empty is-positive"><span className="host-status-dot is-online" /><Text type="secondary">所有设备都已完成配对</Text></div> :
+                <div className="unpaired-list">
+                  {unpairedPhones.map(d => <div className="unpaired-row" key={d.deviceId}><span className="pair-phone-icon"><MobileOutlined /></span><div className="pair-phone-copy"><div className="pair-phone-name-line"><Text strong className="selfhost-device-name">{d.name}</Text><Tag color={d.online ? 'green' : undefined}>{d.online ? '在线' : '离线'}</Tag></div><Text type="secondary">{platformName(d.platform)} · 尚未连接任何主机</Text></div></div>)}
+                  {unpairedHosts.map(d => <div className="unpaired-row" key={d.deviceId}><span className="pair-phone-icon is-host"><CloudServerOutlined /></span><div className="pair-phone-copy"><div className="pair-phone-name-line"><Text strong className="selfhost-device-name">{d.name}</Text><Tag bordered={false}>Host</Tag></div><Text type="secondary">{platformName(d.platform)} · 还没有手机配对</Text></div></div>)}
+                </div>}
+            </Card>
+            <Card className="page-card service-card" title="服务地址">
+              <Paragraph><Text code className="selfhost-address">{result?.serverUrl ?? '加载中…'}</Text></Paragraph>
+              <Paragraph type="secondary">Host 和客户端使用此地址注册与连接。</Paragraph>
+            </Card>
+          </aside>
+        </div>
+
+        <Card className="page-card inventory-card" title="设备明细与身份管理" extra={result ? <Text type="secondary">{devices.filter(d => d.online).length} / {devices.length} 台在线</Text> : undefined}>
+          {!error && !loading && !devices.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无设备" /> : <Table<DeviceRow> className="device-table" rowKey={d => isGroup(d) ? `group:${d.key}` : d.deviceId} columns={columns} dataSource={devices} loading={loading} pagination={false} expandable={{ rowExpandable: d => isGroup(d), expandedRowRender: d => isGroup(d) ? identityTable(d) : null }} />}
         </Card>
         {updated && <Paragraph className="selfhost-caption" type="secondary">更新于 {updated}</Paragraph>}
       </div></div></div>

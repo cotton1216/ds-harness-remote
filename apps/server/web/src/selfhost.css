@@ -1431,3 +1431,140 @@
     padding-inline: 0;
   }
 }
+
+/* 设备页：以主机为中心的配对视图。桌面左右两栏，窄屏单列；设备表退到页面底部。 */
+.pair-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.pair-stat {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 15px 16px;
+  background: var(--color-surface, #fff);
+  border: 1px solid var(--color-border-subtle, #e6e9ef);
+  border-radius: var(--radius-md, 12px);
+}
+.pair-stat > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pair-stat strong { color: var(--color-text); font-size: 24px; font-weight: 720; line-height: 1.1; letter-spacing: -0.02em; }
+.pair-stat span { overflow: hidden; color: var(--color-text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.pair-stat-icon {
+  display: inline-flex;
+  flex: 0 0 38px;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  font-size: 18px;
+  border-radius: 11px;
+}
+.pair-stat-icon.is-host { color: #245fdf; background: rgba(36, 95, 223, 0.09); }
+.pair-stat-icon.is-online { color: #12805c; background: rgba(18, 128, 92, 0.1); }
+.pair-stat-icon.is-link { color: #7a5af8; background: rgba(122, 90, 248, 0.1); }
+.pair-stat-icon.is-idle { color: #a15c00; background: rgba(209, 126, 26, 0.11); }
+
+.pair-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(280px, 0.85fr);
+  align-items: start;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+.pair-aside { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.pair-aside .page-card,
+.pair-layout .page-card { margin-bottom: 0; }
+
+.pairing-card .ant-card-body { padding: 10px 14px 16px; }
+.pair-collapse .ant-collapse-item {
+  margin-bottom: 10px;
+  overflow: hidden;
+  background: var(--color-surface-subtle, #f8fafc);
+  border: 1px solid var(--color-border-subtle, #e6e9ef) !important;
+  border-radius: var(--radius-md, 12px) !important;
+}
+.pair-collapse .ant-collapse-item:last-child { margin-bottom: 0; }
+.pair-collapse .ant-collapse-item-active {
+  background: var(--color-surface, #fff);
+  border-color: rgba(36, 95, 223, 0.24) !important;
+  box-shadow: 0 8px 24px rgba(24, 39, 75, 0.06);
+}
+.pair-collapse .ant-collapse-header { align-items: center !important; padding: 14px 15px !important; }
+.pair-collapse .ant-collapse-content-box { padding: 0 15px 12px !important; }
+
+.pair-host-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; }
+.pair-host-identity { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pair-host-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pair-host-name-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pair-host-name { max-width: 210px; font-size: 15px; }
+.pair-host-meta { display: block; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.pair-host-side { display: flex; flex: 0 0 auto; flex-direction: column; align-items: flex-end; gap: 3px; }
+.pair-host-state,
+.pair-host-state.is-online { color: #12805c; font-size: 12px; font-weight: 620; }
+.pair-host-state:not(.is-online) { color: var(--color-text-muted); font-weight: 500; }
+.pair-host-time { font-size: 11px; white-space: nowrap; }
+
+.pair-phone-list { display: flex; flex-direction: column; border-top: 1px dashed var(--color-border-subtle, #e6e9ef); }
+.pair-phone-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 2px 13px 28px;
+  border-bottom: 1px dashed var(--color-border-subtle, #e6e9ef);
+}
+.pair-phone-row:last-child { padding-bottom: 3px; border-bottom: 0; }
+.pair-phone-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pair-phone-icon {
+  display: inline-flex;
+  flex: 0 0 32px;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  color: #245fdf;
+  font-size: 16px;
+  background: rgba(36, 95, 223, 0.08);
+  border-radius: 9px;
+}
+.pair-phone-icon.is-host { color: #12805c; background: rgba(18, 128, 92, 0.09); }
+.pair-phone-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pair-phone-name-line { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.pair-phone-side { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+.pair-phone-time { color: var(--color-text-muted); font-size: 11px; white-space: nowrap; }
+
+.pair-empty { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 22px 0; color: var(--color-text-muted); }
+.pair-empty.is-positive { padding: 18px 0; }
+.unpaired-list { display: flex; flex-direction: column; }
+.unpaired-row { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px dashed var(--color-border-subtle, #e6e9ef); }
+.unpaired-row:first-child { padding-top: 2px; }
+.unpaired-row:last-child { padding-bottom: 2px; border-bottom: 0; }
+
+.inventory-card { margin-top: 0; }
+.device-table { width: 100%; }
+
+@media (max-width: 900px) {
+  .pair-layout { grid-template-columns: minmax(0, 1fr); }
+  .pair-aside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+}
+@media (max-width: 680px) {
+  .pair-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pair-stat { padding: 13px 14px; }
+  .pair-stat strong { font-size: 21px; }
+  .pair-aside { display: flex; }
+  .pair-phone-row { flex-direction: column; align-items: flex-start; gap: 8px; padding-left: 0; }
+  .pair-phone-side { padding-left: 42px; }
+  .pair-host-side { display: none; }
+  .selfhost-device-name { max-width: 150px; }
+  .device-table .ant-table-cell { padding-inline: 10px !important; }
+}
+
+/* 窄屏页头左对齐；设备表名称列保持左对齐，避免只剩两列时文字居中显得散。 */
+@media (max-width: 680px) {
+  .product-shell .workspace-page-header { align-items: flex-start; }
+  .workspace-page-actions { align-self: flex-start; }
+  .device-table .ant-table-cell:first-child { text-align: left; }
+}

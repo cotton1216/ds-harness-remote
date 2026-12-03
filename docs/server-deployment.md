@@ -1,7 +1,7 @@
 # 中继服务端部署手册
 
 > 本文记录**线上实例的真实部署方式**，不是设计说明。设计见 [`server.md`](./server.md)，账号与 IAM 见 [`iam-oidc-integration.md`](./iam-oidc-integration.md)。
-> 最后核对时间：2026-11-10，配置由 `docker inspect` / nginx 配置 / 部署脚本反查得出。
+> 最后核对时间：2026-12-03，配置由 `docker inspect` / nginx 配置 / 部署脚本反查得出。
 
 ## 0. 这是怎么来的（背景）
 
@@ -16,7 +16,7 @@
 | 对外地址 | `https://118.196.18.181:8443` |
 | 主机 | `118.196.18.181`（hostname `VA`，SSH 别名 `xxtva`，root + `~/.ssh/id_ed25519`） |
 | 容器名 | `dsh-relay-multi` |
-| 镜像 | `dsh-relay-multi:unbind-20261203`（本地构建，非 ghcr 官方镜像；`pairing-presence-20261203b` 容器保留为回滚） |
+| 镜像 | `dsh-relay-multi:ui-pairing-20261203b`（本地构建，非 ghcr 官方镜像；`dsh-relay-multi-prev-ui`、`dsh-relay-multi-prev-unbind` 容器保留为回滚） |
 | 容器监听 | `127.0.0.1:18081 -> 8080/tcp`（只绑回环，不直接对外） |
 | 对外端口 | `8443` 由 nginx 提供 TLS 并反代到 18081 |
 | 数据 | docker volume `dsh-relay-multi-data` → `/data/state.json`（owner `1000:1000`，权限 `600`） |
@@ -48,6 +48,7 @@ volume dsh-relay-multi-data → /data/state.json
 - 成功建立 Host↔Client 链路时写入 `state.json` 的 `pairings` 表（只存设备 ID、授权类型、首末时间与次数，不存流量或凭据）。`GET /api/v1/account/pairings` 按 Host 聚合给管理台，支持一台 Host 多条手机关系；账号客户端仍保持原有「同账号可连任意 Host」授权，不做 ACL 收窄。
 - 管理台把同名（或客户端名以 Host 名加空格开头）的 Host/Client 两条身份合并为「桌面双身份」一行，展开后仍可分别改名/删除。
 - 手机端可 `DELETE /api/v1/account/pairings/{hostId}` 解绑当前 Host：只删自己与这台 Host 的配对记录，不动账号成员身份；解绑后管理台配对视图里该关系消失，手机落到「未配对手机」。重新手动连接会再次写入配对。
+- 管理台 `/app/remote` 采用「主机优先 + 响应式两栏」：顶部统计主机数、在线主机、配对关系、未配对设备；左侧 Host 折叠卡逐台列出配对手机；右侧汇总未配对的手机与 Host；设备明细表移到底部，手机端仅保留名称、编辑、删除。900px 以下变单栏，680px 以下统计两列、配对行纵向排列。
 
 ## 3. 镜像构建
 
