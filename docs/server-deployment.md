@@ -16,7 +16,7 @@
 | 对外地址 | `https://118.196.18.181:8443` |
 | 主机 | `118.196.18.181`（hostname `VA`，SSH 别名 `xxtva`，root + `~/.ssh/id_ed25519`） |
 | 容器名 | `dsh-relay-multi` |
-| 镜像 | `dsh-relay-multi:ui-block-20261203a`（本地构建，非 ghcr 官方镜像；`dsh-relay-multi-prev-block`（旧 `ui-manage-20261203d`）、`dsh-relay-multi-prev-ui`、`dsh-relay-multi-prev-unbind` 容器保留为回滚） |
+| 镜像 | `dsh-relay-multi:page-layout-20261203a`（2026-12-03 设备页结构优化；`dsh-relay-multi-pre-pagelayout`（旧 `ui-block-20261203a`）以及 `dsh-relay-multi-prev-block`、`dsh-relay-multi-prev-ui`、`dsh-relay-multi-prev-unbind` 容器保留为回滚） |
 | 容器监听 | `127.0.0.1:18081 -> 8080/tcp`（只绑回环，不直接对外） |
 | 对外端口 | `8443` 由 nginx 提供 TLS 并反代到 18081 |
 | 数据 | docker volume `dsh-relay-multi-data` → `/data/state.json`（owner `1000:1000`，权限 `600`） |
@@ -51,7 +51,7 @@ volume dsh-relay-multi-data → /data/state.json
 - 管理台可用账号会话 `DELETE /api/v1/account/pairings/{hostId}/{clientId}` 解除任意一条配对：同时拆掉这两台设备之间仍在活动的链路，只删关系、不吊销设备身份。
 - 管理台「未配对设备」里的离线手机会/主机会显示删除入口；「设备明细与身份管理」右上角提供「清理离线」批量删除当前账号下所有离线设备身份。删除设备会吊销其令牌，下次使用需要重新登录。
 - 管理台可对「某台 Host ↔ 某台手机」持久封禁：`POST /api/v1/account/pairings/{hostId}/{clientId}/block` 删除已有配对、拆掉活动链路，并把组合写入 `state.json.pairingBlocks`；之后该手机连接这台 Host 会收到 `PAIRING_BLOCKED`（`retryable=false`），账号成员和访客授权都会被拒绝。`DELETE` 同路径解封，只移除封禁、不恢复旧配对，手机仍需手动重连。`GET /account/pairings` 的每个 Host 增加 `blockedClients`，管理台在对应 Host 折叠卡里展示「已封禁」行并提供「解封」。
-- 管理台 `/app/remote` 采用「主机优先 + 响应式两栏」：顶部统计主机数、在线主机、配对关系、未配对设备；左侧 Host 折叠卡逐台列出配对手机与已封禁手机（活动配对行可「解除」或「封禁」，封禁行可「解封」）；右侧汇总未配对的手机与 Host；设备明细表移到底部，手机端仅保留名称、编辑、删除。900px 以下变单栏，680px 以下统计两列、配对行纵向排列，手机端配对操作固定在行右上角。
+- 管理台 `/app/remote` 采用「概览 → 主机配对 → 设备身份」三层结构：顶部四项概览指标与服务地址条；主视图逐台 Host 列出配对手机与已封禁手机（活动配对行可「解除」或「封禁」，封禁行可「解封」）；侧栏只放待处理事项（封禁、离线清理、未配对设备）；设备身份表移到底部用于改名、删除和清理离线。900px 以下变单栏，680px 以下概览两列、配对行纵向排列、表格只留名称与操作。桌面双身份按 `deviceId` 合并，展开后用紧凑身份行管理，不再嵌套表格。
 
 ## 3. 镜像构建
 
