@@ -75,5 +75,16 @@ describe('客户端心跳与主机配对视图', () => {
     const afterUnpair = await call('/account/pairings', 'GET', undefined, host.session)
     expect(afterUnpair.data.hosts).toHaveLength(0)
     expect(afterUnpair.data.unpairedClients.map((d: any) => d.deviceId)).toContain(phone.descriptor.deviceId)
+
+    // 管理台用账号会话解除指定主机与手机的关系：不需要手机令牌，
+    // 解除后同样只掉关系、不吊销设备身份。
+    app!.store.recordPairing(host.descriptor.deviceId, phone.descriptor.deviceId, 'account')
+    const adminUnpair = await call(`/account/pairings/${host.descriptor.deviceId}/${phone.descriptor.deviceId}`, 'DELETE', undefined, host.session)
+    expect(adminUnpair.status, JSON.stringify(adminUnpair.data)).toBe(200)
+    const afterAdminUnpair = await call('/account/pairings', 'GET', undefined, host.session)
+    expect(afterAdminUnpair.data.hosts).toHaveLength(0)
+    expect(afterAdminUnpair.data.unpairedClients.map((d: any) => d.deviceId)).toContain(phone.descriptor.deviceId)
+    const devicesAfterAdminUnpair = await call('/account/devices', 'GET', undefined, host.session)
+    expect(devicesAfterAdminUnpair.data.items.map((d: any) => d.deviceId)).toContain(phone.descriptor.deviceId)
   })
 })

@@ -50,6 +50,8 @@ export function DevicesPage({ account, onSignedOut }: { account: string; onSigne
   const [newName, setNewName] = useState('')
   const [savingName, setSavingName] = useState(false)
   const [removing, setRemoving] = useState('')
+  const [unlinking, setUnlinking] = useState('')
+  const [cleaning, setCleaning] = useState(false)
   const load = useCallback(async () => {
     setLoading(true); setError('')
     try {
@@ -79,6 +81,32 @@ export function DevicesPage({ account, onSignedOut }: { account: string; onSigne
       else setError(err instanceof Error ? err.message : '删除失败，请重试。')
     } finally { setRemoving('') }
   }
+  async function removePairing(hostId: string, clientId: string) {
+    const key = `${hostId}/${clientId}`
+    setUnlinking(key); setError('')
+    try {
+      await api(`/account/pairings/${encodeURIComponent(hostId)}/${encodeURIComponent(clientId)}`, undefined, 'DELETE')
+      await load()
+    } catch (err) {
+      if (err instanceof RequestError && err.status === 401) onSignedOut()
+      else setError(err instanceof Error ? err.message : '解除配对失败，请重试。')
+    } finally { setUnlinking('') }
+  }
+  async function cleanOffline() {
+    const targets = (result?.items ?? []).filter(d => !d.online)
+    if (!targets.length) return
+    setCleaning(true); setError('')
+    try {
+      for (const target of targets) {
+        await api(`/account/devices/${encodeURIComponent(target.deviceId)}`, undefined, 'DELETE')
+      }
+      await load()
+    } catch (err) {
+      if (err instanceof RequestError && err.status === 401) onSignedOut()
+      else setError(err instanceof Error ? err.message : '清理离线设备失败，请重试。')
+      await load()
+    } finally { setCleaning(false) }
+  }
   useEffect(() => { void load() }, [load])
   async function logout() {
     setLoggingOut(true)
@@ -94,6 +122,7 @@ export function DevicesPage({ account, onSignedOut }: { account: string; onSigne
   const pairCount = pairings?.hosts.reduce((n, h) => n + h.clients.length, 0) ?? 0
   const onlineHosts = allHosts.filter(h => h.online).length
   const unpairedCount = unpairedHosts.length + unpairedPhones.length
+  const offlineDevices = (result?.items ?? []).filter(d => !d.online)
 
   const nameCell = (d: DeviceRow) => isGroup(d)
     ? <Space size={8}><StatusDot online={d.online} /><Text strong className="selfhost-device-name">{d.name}</Text><Tag color="blue">桌面双身份</Tag></Space>
@@ -147,6 +176,14 @@ export function DevicesPage({ account, onSignedOut }: { account: string; onSigne
           <div className="pair-phone-side">
             <Tag color={authorization === 'guest' ? 'gold' : 'blue'}>{authorization === 'guest' ? '访客码' : '同账号'}</Tag>
             <span className="pair-phone-time">最近配对 {timeText(lastPairedAt)} · 共 {count} 次</span>
+            <Popconfirm
+              title="解除配对"
+              description={`解除“${device.name}”与“${host.name}”的配对？当前连接会断开，手机端需要重新手动连接这台主机。`}
+              okText="解除" cancelText="取消" okButtonProps={{ danger: true }}
+              onConfirm={() => void removePairing(host.deviceId, device.deviceId)}
+            >
+              <Button type="text" size="small" danger loading={unlinking === `${host.deviceId}/${device.deviceId}`} aria-label={`解除 ${device.name} 与 ${host.name} 的配对`}>解除</Button>
+            </Popconfirm>
           </div>
         </div>
       ))}
@@ -178,7 +215,9 @@ export function DevicesPage({ account, onSignedOut }: { account: string; onSigne
     <Layout.Header className="topbar product-topbar"><div className="topbar-inner"><div className="topbar-brand-group is-product"><a className="topbar-brand" href="/" aria-label="返回首页"><img className="topbar-brand-mark" src="/brand-ruyi.png" alt="" width="40" height="40" /><span className="topbar-brand-copy"><Title level={3}>如意 AI</Title><small>安全远程访问</small></span></a></div><div className="topbar-actions"><ThemeToggle /><Button type="text" loading={loggingOut} onClick={() => void logout()}>退出登录</Button></div></div></Layout.Header>
     <Layout.Content className="product-content selfhost-content" id="main-content">
       <div className="app-area"><div className="workspace-view"><div className="hosts-page">
-        <header className="workspace-page-header"><div><Title level={2}>设备与配对</Title><Paragraph className="selfhost-account">{account} · 以主机为中心查看手机配对关系</Paragraph></div><Space className="workspace-page-actions" wrap><Button onClick={() => void load()} loading={loading}>刷新</Button></Space></header>
+        <header className="workspace-page-header"><div><Title level={2}>设备与配对</Title><Paragraph className="selfhost-account">{account} · 以主机为中心查看手机配对关系</Paragraph></div><Space className="workspace-page-actions" wrap>
+          <Button onClick={() => void load()} loading={loading}>刷新</Button>
+        </Space></header>
         {error && <Alert className="selfhost-error" type="error" showIcon message={error} />}
 
         <div className="pair-stats">
@@ -198,8 +237,8 @@ export function DevicesPage({ account, onSignedOut }: { account: string; onSigne
             <Card className="page-card unpaired-card" title={<Space size={8}><DisconnectOutlined /><span>未配对设备</span></Space>} extra={<Text type="secondary">{unpairedCount} 台</Text>}>
               {!unpairedCount ? <div className="pair-empty is-positive"><span className="host-status-dot is-online" /><Text type="secondary">所有设备都已完成配对</Text></div> :
                 <div className="unpaired-list">
-                  {unpairedPhones.map(d => <div className="unpaired-row" key={d.deviceId}><span className="pair-phone-icon"><MobileOutlined /></span><div className="pair-phone-copy"><div className="pair-phone-name-line"><Text strong className="selfhost-device-name">{d.name}</Text><Tag color={d.online ? 'green' : undefined}>{d.online ? '在线' : '离线'}</Tag></div><Text type="secondary">{platformName(d.platform)} · 尚未连接任何主机</Text></div></div>)}
-                  {unpairedHosts.map(d => <div className="unpaired-row" key={d.deviceId}><span className="pair-phone-icon is-host"><CloudServerOutlined /></span><div className="pair-phone-copy"><div className="pair-phone-name-line"><Text strong className="selfhost-device-name">{d.name}</Text><Tag bordered={false}>Host</Tag></div><Text type="secondary">{platformName(d.platform)} · 还没有手机配对</Text></div></div>)}
+                  {unpairedPhones.map(d => <div className="unpaired-row" key={d.deviceId}><span className="pair-phone-icon"><MobileOutlined /></span><div className="pair-phone-copy"><div className="pair-phone-name-line"><Text strong className="selfhost-device-name">{d.name}</Text><Tag color={d.online ? 'green' : undefined}>{d.online ? '在线' : '离线'}</Tag></div><Text type="secondary">{platformName(d.platform)} · 尚未连接任何主机</Text></div>{!d.online && <Popconfirm title="删除离线设备" description={`删除后“${d.name}”需要重新登录才能再次连接，确定删除？`} okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => void removeDevice(d)}><Button className="unpaired-action" type="text" size="small" danger icon={<DeleteOutlined />} loading={removing === d.deviceId} aria-label={`删除离线设备 ${d.name}`} /></Popconfirm>}</div>)}
+                  {unpairedHosts.map(d => <div className="unpaired-row" key={d.deviceId}><span className="pair-phone-icon is-host"><CloudServerOutlined /></span><div className="pair-phone-copy"><div className="pair-phone-name-line"><Text strong className="selfhost-device-name">{d.name}</Text><Tag bordered={false}>Host</Tag><Tag color={d.online ? 'green' : undefined}>{d.online ? '在线' : '离线'}</Tag></div><Text type="secondary">{platformName(d.platform)} · 还没有手机配对</Text></div>{!d.online && <Popconfirm title="删除离线主机" description={`删除后“${d.name}”需要重新登录才能再次连接，确定删除？`} okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => void removeDevice(d)}><Button className="unpaired-action" type="text" size="small" danger icon={<DeleteOutlined />} loading={removing === d.deviceId} aria-label={`删除离线主机 ${d.name}`} /></Popconfirm>}</div>)}
                 </div>}
             </Card>
             <Card className="page-card service-card" title="服务地址">
@@ -209,7 +248,7 @@ export function DevicesPage({ account, onSignedOut }: { account: string; onSigne
           </aside>
         </div>
 
-        <Card className="page-card inventory-card" title="设备明细与身份管理" extra={result ? <Text type="secondary">{devices.filter(d => d.online).length} / {devices.length} 台在线</Text> : undefined}>
+        <Card className="page-card inventory-card" title="设备明细与身份管理" extra={result ? <Space size={10} wrap><Text type="secondary">{devices.filter(d => d.online).length} / {devices.length} 台在线</Text>{offlineDevices.length > 0 && <Popconfirm title="清理离线设备" description={`将删除 ${offlineDevices.length} 台离线设备身份；这些设备下次使用时需要重新登录，确定清理？`} okText="清理" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => void cleanOffline()}><Button size="small" danger loading={cleaning}>清理离线（{offlineDevices.length}）</Button></Popconfirm>}</Space> : undefined}>
           {!error && !loading && !devices.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无设备" /> : <Table<DeviceRow> className="device-table" rowKey={d => isGroup(d) ? `group:${d.key}` : d.deviceId} columns={columns} dataSource={devices} loading={loading} pagination={false} expandable={{ rowExpandable: d => isGroup(d), expandedRowRender: d => isGroup(d) ? identityTable(d) : null }} />}
         </Card>
         {updated && <Paragraph className="selfhost-caption" type="secondary">更新于 {updated}</Paragraph>}

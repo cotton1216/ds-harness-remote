@@ -297,6 +297,20 @@ export class Gateway {
       if (p && (p.role === 'client' || modernHost(p.version))) this.send(p, createControlFrame('error', { code, message: code, connectionId: link.id, retryable: true }))
     }
   }
+  /**
+   * 管理台解除指定 Host↔Client 配对时，同时拆掉这两台设备之间的活动链路。
+   * 只断这一条逻辑连接，不关闭两台设备各自的 WebSocket。
+   */
+  dropPairing(hostId: string, clientId: string, code = 'PAIRING_REVOKED'): number {
+    let dropped = 0
+    for (const link of this.links.values()) {
+      if (link.host === hostId && link.client === clientId) {
+        this.drop(link, code)
+        dropped += 1
+      }
+    }
+    return dropped
+  }
   disconnect(id: string, code: string): void {
     const peer = this.peers.get(id)
     this.peers.delete(id)

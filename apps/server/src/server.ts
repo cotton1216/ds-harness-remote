@@ -702,6 +702,20 @@ export function createRemoteServer(config: Config) {
     }
     // 手机端「解绑这台主机」：设备令牌只能删自己与指定 Host 的配对记录。
     // 解绑不撤销账号成员身份，也不阻止用户之后手动重新连接；只清掉关系痕迹。
+    // 管理台「解除指定配对」：账号会话可以删自己账号下 Host 与任意手机的
+    // 关系，包括访客码拉进来的手机；只删关系，不吊销设备身份。
+    const adminUnpairMatch = /^\/api\/v1\/account\/pairings\/([^/]+)\/([^/]+)$/.exec(path)
+    if (method === 'DELETE' && adminUnpairMatch) {
+      const session = accountAuth(req)
+      const hostId = decodeURIComponent(adminUnpairMatch[1]!)
+      const clientId = decodeURIComponent(adminUnpairMatch[2]!)
+      const host = store.getOwned(hostId, session.accountId)
+      if (host.descriptor.role !== 'host') throw new ApiError('DEVICE_NOT_FOUND', 404)
+      const connectionsClosed = gateway.dropPairing(hostId, clientId)
+      const removed = store.removePairing(hostId, clientId)
+      if (!removed) throw new ApiError('CONNECTION_NOT_FOUND', 404)
+      json(res, 200, { status: 'unpaired', connectionsClosed }); return
+    }
     const unpairMatch = /^\/api\/v1\/account\/pairings\/([^/]+)$/.exec(path)
     if (method === 'DELETE' && unpairMatch) {
       const source = deviceAuth(req)
