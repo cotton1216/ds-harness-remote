@@ -101,9 +101,11 @@ async function fetchJson(url: string, init: RequestInit, timeoutMs: number, fetc
   try { body = text === '' ? undefined : JSON.parse(text) } catch { body = undefined }
   if (!response.ok) {
     // 只保留错误码字段，绝不把 response body 原文写进日志或返回给调用方。
-    const code = body !== null && typeof body === 'object' && typeof (body as Record<string, unknown>)['error'] === 'string'
-      ? (body as Record<string, unknown>)['error'] as string
-      : undefined
+    // IAM 有两种包络：OIDC 用 `error`，自家接口用 `errorCode`（例如 AUTH_CODE_INVALID）。
+    const record = body !== null && typeof body === 'object' ? body as Record<string, unknown> : undefined
+    const code = typeof record?.['error'] === 'string'
+      ? record['error'] as string
+      : typeof record?.['errorCode'] === 'string' ? record['errorCode'] as string : undefined
     throw new OidcError('AUTH_INVALID', response.status, code)
   }
   return body
