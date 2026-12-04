@@ -391,3 +391,15 @@ DSH_IAM_OIDC_REDIRECT_URIS=ruyiaiapp://auth/callback
 并且要和 Mika 的 Android 端共用同一个 client（回调、TTL、停用粒度都耦合在一起）。
 
 因此结论是：**新建 `dsh-remote-mobile` 是正解**，复用只在「不想动后台、且愿意改中继为公共客户端」时才有意义。
+
+### 中继 Web 登录（`/app/login`）
+
+同一个 `dsh-remote-mobile` 也承载中继网页登录，回调 `https://ai-relay.thchengtay.com/app/callback`
+（`DSH_WEB_REDIRECT_URI`）。IAM 迁移后网页登录报错的原因不是 issuer，而是这条 **https 回调没有登记**：
+authorize 直接 400 `redirect_uri is not registered`。2026-12-04 已补登记（同时补 `http://localhost:5173/app/callback`
+供本地联调），现两条域名下 authorize 均为 302。
+
+另外确认：`ai.thchengtay.com/iam` 与 `paas.thchengtay.com/iam` 指向**同一套 IAM 后端**——
+同一 client 两边都能查到、同一个 client_secret 两边都能过 `client_secret_basic`（假 code 均返回 `invalid_grant`），
+只有 `issuer` 按各自域名返回。因此中继把 `DSH_IAM_OIDC_ISSUER` 切到 paas 后，`id_token.iss` 校验会随之变化，
+必须与授权端点所在域名保持一致，不能一半旧一半新。
