@@ -8,7 +8,7 @@ import { z } from 'zod'
 import { MAX_DEVICE_NAME_LENGTH, accountDeviceDescriptorSchema, deviceRegistrationRequestSchema, deviceRefreshRequestSchema, parseWireJson, PROTOCOL_VERSION } from '@dsh-remote/protocol'
 import { ApiError, Store, hash, secret, validateAccounts, type AccountConfig, type SavedDevice } from './store.js'
 import { IamError, iamLogin, iamProfile, type IamConfig, type IamIdentity, type IamUser } from './iam.js'
-import { OidcError, oidcAuthorizeEndpoint, oidcConfigFromEnv, oidcIdentityFromCode, type OidcConfig } from './iam-oidc.js'
+import { OidcError, oidcAuthorizeEndpoint, oidcConfigFromEnv, oidcIdentityFromCode, portalIdentityFromCode, portalSsoConfigFromEnv, type OidcConfig, type OidcIdentity } from './iam-oidc.js'
 import {
   AiserverError,
   aiserverAuthorizeEndpoint,
@@ -229,6 +229,11 @@ export function createRemoteServer(config: Config) {
   if (config.accounts !== undefined && (config.account !== undefined || config.password !== undefined)) throw new Error('DSH_SERVER_ACCOUNTS_JSON cannot be combined with DSH_SERVER_ACCOUNT or DSH_SERVER_PASSWORD.')
   // OIDC 三个环境变量齐全才启用；缺省时 /auth/iam/oidc 返回 404。
   const oidcConfig = config.oidc ?? oidcConfigFromEnv(process.env)
+  /**
+   * PaaS 工作台「进入应用」的 `sso_code` 换票。与 OIDC 共用 issuer，
+   * 另需应用编码与租户编码；没配就不注册路由，前端自动退回 OIDC 跳转。
+   */
+  const portalSsoConfig = portalSsoConfigFromEnv(process.env, oidcConfig?.issuer)
   // 如意账号登录三件套齐全才启用；与上面完全独立，可以只开一套，也可以两套并存。
   const aiserverConfig = config.aiserver ?? aiserverConfigFromEnv(process.env)
   /**
@@ -650,6 +655,29 @@ export function createRemoteServer(config: Config) {
       // Same helper and same key as the AI-Server profile path: an id_token and
       // a profile naming the same (issuer, subject) must resolve to one account.
       json(res, 200, openSession(res, externalIdentity({ issuer: identity.issuer, subject: identity.subject }, identity)))
+      return
+    }
+    /**
+     * PaaS 工作台自定义 SSO：门户用 `sso_code_…` 直接打开本应用。
+     *
+     * 票据换票、读用户资料两步都在服务端完成，浏览器既不跳 IAM 也拿不到
+     * accessToken。没有配置应用编码/租户编码时路由不存在，前端退回 OIDC 跳转。
+     */
+    if (method === 'POST' && path === '/api/v1/auth/iam/portal') {
+      if (oidcConfig === undefined || portalSsoConfig === undefined) throw new ApiError('METHOD_NOT_FOUND', 404)
+      rate(`portal:${client}`, 30)
+      const input = z.object({ code: z.string().min(1).max(4096) }).strict().parse(await body(req))
+      let portalIdentity: OidcIdentity
+      try {
+        portalIdentity = await portalIdentityFromCode(portalSsoConfig, input.code)
+      } catch (error) {
+        if (!(error instanceof OidcError)) throw error
+        logger.warn('iam_portal_sso_failed', { code: error.code, status: error.status ?? null, detail: error.detail ?? null })
+        if (error.code === 'RATE_LIMITED') throw new ApiError('RATE_LIMITED', 429)
+        if (error.code === 'AUTH_INVALID') throw new ApiError('AUTH_INVALID', 401)
+        throw new ApiError('IAM_UNAVAILABLE', 503)
+      }
+      json(res, 200, openSession(res, externalIdentity({ issuer: portalIdentity.issuer, subject: portalIdentity.subject }, portalIdentity)))
       return
     }
     /**
