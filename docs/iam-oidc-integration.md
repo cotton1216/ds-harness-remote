@@ -403,3 +403,30 @@ authorize 直接 400 `redirect_uri is not registered`。2026-12-04 已补登记�
 同一 client 两边都能查到、同一个 client_secret 两边都能过 `client_secret_basic`（假 code 均返回 `invalid_grant`），
 只有 `issuer` 按各自域名返回。因此中继把 `DSH_IAM_OIDC_ISSUER` 切到 paas 后，`id_token.iss` 校验会随之变化，
 必须与授权端点所在域名保持一致，不能一半旧一半新。
+
+## 14. 现网中继切换记录（2026-12-04）
+
+容器 | `dsh-relay-multi`（镜像 `dsh-relay-multi:ruyi-oidc-20261203` 不变，只换 env）
+环境文件 | `/root/dsh-relay-multi/paas-iam-20261204.env`（600，从运行容器导出 18 条后改 4 处）
+切换脚本 | `/root/dsh-relay-multi/switch-to-paas-iam-20261204.sh`（`prep` / `preflight` / `switch` / `rollback`）
+
+改动项：
+
+```
+DSH_IAM_OIDC_ISSUER=https://paas.thchengtay.com/iam      # 原 https://ai.thchengtay.com/iam
+DSH_IAM_OIDC_CLIENT_ID=dsh-remote-mobile                  # 不变
+DSH_IAM_OIDC_CLIENT_SECRET=<paas 新下发的密钥>            # 只在 600 的 env 文件里
+DSH_IAM_OIDC_REDIRECT_URIS=ruyiaiapp://auth/callback     # 旧镜像默认白名单没有该 scheme
+```
+
+`DSH_IAM_BASE` 保持 `https://ai.thchengtay.com/aiserver` —— 它是 AI-Server 的 profile 地址，不随 IAM 迁移。
+
+预检与验收口径：临时容器（独立临时卷 + 18082）先验 `auth/config` 已指向 paas、无效 code 打 token 端点得
+`400 invalid_grant`（密钥通过 `client_secret_basic`）；切线上后 `auth/config` 的 `authorizeEndpoint` 为
+`https://paas.thchengtay.com/iam/api/oidc/authorize`，`/healthz` 200，已在线 Host 自动重连，`state.json` 保留，
+日志无 `client_secret`。未登记回调（如 `https://evil.example/callback`）仍按 400 拒绝。
+
+切换前日志里持续出现 `iam_profile_without_binding / reason=issuer-mismatch`：App 从 paas 拿码，
+中继却按旧 issuer 验签，属预期失败，切完即消失。
+
+回滚：`bash /root/dsh-relay-multi/switch-to-paas-iam-20261204.sh rollback`（旧容器 `dsh-relay-multi-pre-paas`）。
