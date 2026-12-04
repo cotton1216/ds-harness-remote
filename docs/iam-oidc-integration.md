@@ -430,3 +430,29 @@ DSH_IAM_OIDC_REDIRECT_URIS=ruyiaiapp://auth/callback     # 旧镜像默认白名
 中继却按旧 issuer 验签，属预期失败，切完即消失。
 
 回滚：`bash /root/dsh-relay-multi/switch-to-paas-iam-20261204.sh rollback`（旧容器 `dsh-relay-multi-pre-paas`）。
+
+## 15. `access_denied` 的两种成因与「切换账号」（2026-12-04）
+
+浏览器回跳 `/app/callback?error=access_denied` 不代表用户点了拒绝。IAM 在 authorize 阶段会先做
+**应用入口授权**：账号若未被授予「如意 AI 客户端」（授权主体是角色 `ruyi.desktop.user`），会被直接
+退回，并带 `error_description=user is not authorized for this application`。此时中继拿不到 `code`，
+换票接口不会有任何请求，日志也只剩主机连接，看起来像「什么都没发生」。
+
+因此前端按 `error_description` 分流：
+
+- 含 `not authorized` → 标题「当前账号没有访问权限」，正文提示切换有权限的企业账号，并给
+  「切换账号登录」主按钮。
+- 无该描述 → 仍是真正的用户取消（「你取消了账号登录。」）。
+- 其他 `error` → 透传 `error_description`。
+
+「切换账号」实现：`buildAuthorizeUrl(config, { promptLogin: true })` 会拼 `prompt=login`。
+IAM 默认复用浏览器 SSO 会话，不带该参数重新授权只会拿回同一个被拒账号；带上后 IAM 会跳到自己的
+账密登录页（`/iam/sso/login?redirect=...&appCode=ruyi-desktop&tenantCode=xxt`），可直接换人。
+
+对照实验（同一 authorize 端点，浏览器已登录 `admin`）：换成旧 client `ruyi-desktop`、或把 scope
+收到 `openid`，回跳都是同一条 `access_denied`，可排除 client、回调、scope、issuer 因素。平台管理员
+`admin` 不在 `ruyi.desktop.user` 中被拒属预期，不要用中继绕开应用授权。
+
+2026-12-04 线上发布只替换了容器内 `/app/dist/public`（`docker cp` + `docker restart`），容器重建会丢；
+源码已合 `dev`，下次按 `apps/server/Dockerfile` 重建镜像即自动带上。旧产物备份于
+`/root/dsh-relay-multi/public-backup-20261204/`，回滚即把该目录 cp 回容器并重启。
