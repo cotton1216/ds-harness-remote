@@ -8,3 +8,6 @@
 # Datasource local storage ignored files
 /dataSources/
 /dataSources.local.xml
+# 本机 IDE 插件个人配置，不入库
+/git_toolbox_prj.xml
+/MarkdownMaxStyles.xml
