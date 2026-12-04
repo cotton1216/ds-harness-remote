@@ -339,3 +339,55 @@ Web 回调加入同一 client 的 `redirect_uri` 白名单。**这是启用该�
 - **CSRF 检查改为只作用于 `/api/`**：浏览器从 IAM 域回跳 `/app/callback` 是跨站顶级导航，
   `Sec-Fetch-Site: cross-site` 是必然的；原实现会在回跳那一刻返回 403。静态入口没有
   副作用，不需要 CSRF 保护。
+
+## 12. 2026-12-04 IAM 域名迁移（paas）与 `dsh-remote-mobile` 重建
+
+IAM 站点迁到 `https://paas.thchengtay.com` 后，issuer 随之变为 `https://paas.thchengtay.com/iam`
+（`/.well-known/openid-configuration` 的 `issuer` 字段为准；根域 `https://paas.thchengtay.com/.well-known/...` 是 404，
+discovery 必须带 `/iam` 前缀）。AI-Server 并未随之迁移，仍在 `https://ai.thchengtay.com/aiserver`，
+所以中继与 App 里的「IAM 站点根」与「AI-Server 站点根」现在是两个不同域名。
+
+迁移后实测：`dsh-remote-mobile` 在新 IAM 上**不存在**（authorize 直接 400 `invalid_client`），
+这正是 App 报「如意账号拒绝了这次登录」的根因。2026-12-04 已在 IAM 管理台
+（`https://paas.thchengtay.com/iam/workbench` → 天枢 · 资源鉴权中心 → 系统 → 认证管理 → OIDC Client）
+重建该客户端：
+
+| 项 | 值 |
+|---|---|
+| client_id | `dsh-remote-mobile` |
+| Client 名称 | 如意 AI 手机端（远程中继） |
+| 租户 / 关联应用 | 先行通 / 如意 AI 客户端 |
+| 客户端类型 | 机密客户端（`client_secret_basic`），PKCE `S256` 强制 |
+| redirect_uri | `ruyiaiapp://auth/callback`、`dshgo://auth/callback`、`ruyiai://auth/callback`（精确匹配） |
+| scope | `openid profile email`（中继 `/api/v1/auth/config` 固定请求这三个，缺 `email` 会 `invalid_scope`） |
+| 令牌策略 | access 300s / id 300s / refresh 0（不签发 refresh_token） |
+
+`client_secret` 只写入中继运行环境，不入库、不入文档、不进 App。
+
+中继侧待改的环境变量（四项成对生效，缺 `client_secret` 时 OIDC 通道整体不启用）：
+
+```
+DSH_IAM_OIDC_ISSUER=https://paas.thchengtay.com/iam
+DSH_IAM_OIDC_CLIENT_ID=dsh-remote-mobile
+DSH_IAM_OIDC_CLIENT_SECRET=<IAM 创建时下发的一次性密钥>
+DSH_IAM_OIDC_REDIRECT_URIS=ruyiaiapp://auth/callback
+```
+
+`ruyiaiapp://auth/callback` 自本次起已加入中继默认白名单（`apps/server/src/server.ts`），
+因此 `DSH_IAM_OIDC_REDIRECT_URIS` 可以不配；若配了也与默认集合合并，不会剔除 `dshgo` / `ruyiai`。
+
+验证口径（均已在 2026-12-04 实测）：
+
+- authorize 带上述三条回调 → 302 跳 SSO 登录页；带未登记回调 → 400。
+- authorize 加 `prompt=none` → 302 回 `?error=login_required`（App 的「客户端是否已注册」预探测依赖这一行为）。
+- `POST /api/oidc/token` 带 Basic 认证 + 假 code → 400 `invalid_grant`（说明客户端认证通过、只差有效授权码）；
+  不带 secret → 401 `invalid_client`（机密客户端，不能当公共客户端用）。
+
+## 13. 能否复用既有客户端
+
+`ruyi-android` 与 `ruyi-desktop` 都没有 client_secret（IAM 侧「密钥指纹」为空，`token` 端点不带 Basic 也返回
+`invalid_grant`），属于公开客户端。而中继的换票实现固定走 `client_secret_basic`，`DSH_IAM_OIDC_CLIENT_SECRET`
+为空时整条 OIDC 通道不启用，所以**复用 `ruyi-android` 需要改中继代码去支持公开客户端**，
+并且要和 Mika 的 Android 端共用同一个 client（回调、TTL、停用粒度都耦合在一起）。
+
+因此结论是：**新建 `dsh-remote-mobile` 是正解**，复用只在「不想动后台、且愿意改中继为公共客户端」时才有意义。

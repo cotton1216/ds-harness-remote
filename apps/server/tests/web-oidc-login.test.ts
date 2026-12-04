@@ -103,7 +103,7 @@ describe('浏览器 OIDC 登录', () => {
     } },
     { name: '如意 iOS/Android 回调默认放行', run: async () => {
       await start({ oidc, webRedirectUri: webRedirect })
-      for (const redirectUri of ['ruyiai://auth/callback', 'ruyiapp://auth/ruyiapk/callback']) {
+      for (const redirectUri of ['ruyiai://auth/callback', 'ruyiaiapp://auth/callback', 'ruyiapp://auth/ruyiapk/callback']) {
         const response = await fetch(`${base}/api/v1/auth/iam/oidc`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ code: 'x'.repeat(20), codeVerifier: 'v'.repeat(43), redirectUri }),
