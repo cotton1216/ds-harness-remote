@@ -15,7 +15,7 @@
  */
 import { Alert, Button, Result, Spin, Typography } from 'antd'
 import { useEffect, useRef, useState } from 'react'
-import { authConfig, exchangeAiserverCode, exchangeOidcCode, type Account } from './api'
+import { authConfig, exchangeAiserverCode, exchangeOidcCode, exchangePortalCode, type Account } from './api'
 import { clearLoginPending, takeAiserverPending } from './aiserver'
 import { buildAuthorizeUrl, takePending } from './oidc'
 import { navigate } from './main'
@@ -86,10 +86,12 @@ export function OidcCallback({ onAuthSuccess }: { onAuthSuccess: (account: Accou
     const pending = takePending()
     // 门户票据优先：`sso_code` 一定不是本应用的授权码，本地残留的 pending 与它无关。
     if (code.startsWith('sso_code_')) {
-      // PaaS 工作台点「进入应用」时，门户用平台自己的 `sso_code` 直接打开本页，
-      // 这不是本应用发起的 OIDC 授权。它不是「登录过期」：借浏览器里仍然有效的
-      // IAM SSO 会话重跑一次本应用授权，用户不用再输入。
-      void resumeWithSsoSession()
+      // 首选服务端直接换票（PaaS 自定义 SSO），浏览器不跳转、不暴露 accessToken；
+      // 服务端没配 DSH_IAM_PORTAL_* 时退回 OIDC 跳转，复用浏览器里的 SSO 会话。
+      void (async () => {
+        try { onAuthSuccess(await exchangePortalCode({ code })); return } catch { /* 退回 OIDC */ }
+        await resumeWithSsoSession()
+      })()
       return
     }
     if (pending === undefined) {

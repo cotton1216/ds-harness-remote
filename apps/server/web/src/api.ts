@@ -46,6 +46,13 @@ export function exchangeOidcCode(input: { code: string; codeVerifier: string; re
   return api<Account>('/auth/iam/oidc', input)
 }
 /**
+ * PaaS 工作台「进入应用」带来的 `sso_code`：由中继服务端换 IAM 应用 token，
+ * 浏览器不做任何跳转。服务端未配置门户 SSO 时返回 404，调用方退回 OIDC。
+ */
+export function exchangePortalCode(input: { code: string }): Promise<Account> {
+  return api<Account>('/auth/iam/portal', input)
+}
+/**
  * 如意账号登录换票：code 来自 AI-Server 授权页，`codeVerifier` 是与授权请求配套的那个。
  * 这里同样没有 `client_secret` —— AI-Server 的桌面授权是公开客户端 PKCE。
  */
