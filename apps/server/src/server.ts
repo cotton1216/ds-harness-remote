@@ -262,12 +262,15 @@ export function createRemoteServer(config: Config) {
   /**
    * 允许换票的 redirect_uri。手机 App 的自定义 scheme 是固定值，浏览器地址由
    * DSH_WEB_REDIRECT_URI 声明。换票时逐字比对，授权码不能被换到未声明的地址。
-   * 如意品牌的两个客户端 scheme 与旧的 `dshgo` 一起默认放行；自建客户端仍可
+   * 如意品牌的客户端 scheme 与旧的 `dshgo` 一起默认放行；自建客户端仍可
    * 通过 DSH_IAM_OIDC_REDIRECT_URIS 追加。
+   * `ruyiaiapp` 是如意 AI App 当前统一使用的 scheme（iOS 与 Android 都已注册），
+   * 与其它产品线的 `ruyiai` / `dshgo` 分开，避免 App 升级后回调被拒。
    */
   const allowedRedirectUris = new Set<string>([
     'dshgo://auth/callback',
     'ruyiai://auth/callback',
+    'ruyiaiapp://auth/callback',
     'ruyiapp://auth/ruyiapk/callback',
     ...(config.allowedRedirectUris ?? []),
   ])
