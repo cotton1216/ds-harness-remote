@@ -242,3 +242,80 @@ export async function oidcIdentityFromCode(
   if (typeof idToken !== 'string' || idToken.length === 0) throw new OidcError('AUTH_INVALID', 200, 'missing-id-token')
   return verifyIdToken(idToken, await jwks(jwksUri, config, fetchImpl), config, input.nonce)
 }
+
+/**
+ * PaaS 工作台「进入应用」走的是平台自定义 SSO，不是标准 OIDC：
+ *
+ *   POST {issuer}/api/sso/token   { code, tenantCode, appCode } -> 应用 accessToken
+ *   GET  {issuer}/api/auth/me     Authorization: Bearer        -> 用户资料
+ *
+ * 票据格式 `sso_code_…`，60 秒一次性；accessToken 只在本请求里用一次，
+ * 既不入库也不进 cookie。换到的 `(issuer, subject)` 与 OIDC 的 `sub` 同源，
+ * 因此两条入口落到同一个中继账号。
+ */
+export interface PortalSsoConfig {
+  /** 与 OIDC 相同的 IAM issuer，例如 https://paas.thchengtay.com/iam。 */
+  issuer: string
+  /** 目标应用编码（应用管理里的「应用编码」）。 */
+  appCode: string
+  /** 租户编码，例如 xxt。 */
+  tenantCode: string
+  timeoutMs: number
+}
+
+/** 应用编码与租户编码都配了才启用；缺一个就当作未配置，路由返回 404。 */
+export function portalSsoConfigFromEnv(env: NodeJS.ProcessEnv, issuer: string | undefined): PortalSsoConfig | undefined {
+  const appCode = env['DSH_IAM_PORTAL_APP_CODE']?.trim()
+  const tenantCode = env['DSH_IAM_PORTAL_TENANT_CODE']?.trim()
+  if (!issuer || !appCode || !tenantCode) return undefined
+  return { issuer, appCode, tenantCode, timeoutMs: 10_000 }
+}
+
+/** 取统一包络 `{ code, data }` 里的 data；裸对象原样返回。 */
+function envelopeData(value: unknown): Record<string, unknown> | null {
+  if (value === null || typeof value !== 'object') return null
+  const record = value as Record<string, unknown>
+  const data = record['data']
+  if (data !== null && typeof data === 'object') return data as Record<string, unknown>
+  return record
+}
+
+function firstString(record: Record<string, unknown>, keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = record[key]
+    if (typeof value === 'string' && value.trim() !== '') return value.trim()
+  }
+  return undefined
+}
+
+export async function portalIdentityFromCode(
+  config: PortalSsoConfig,
+  code: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<OidcIdentity> {
+  const tokenBody = await fetchJson(`${config.issuer}/api/sso/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ code, tenantCode: config.tenantCode, appCode: config.appCode }),
+  }, config.timeoutMs, fetchImpl)
+  const accessToken = firstString(envelopeData(tokenBody) ?? {}, ['accessToken', 'access_token'])
+  if (accessToken === undefined) throw new OidcError('AUTH_INVALID', 200, 'missing-access-token')
+
+  const profileBody = await fetchJson(`${config.issuer}/api/auth/me`, {
+    headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json' },
+  }, config.timeoutMs, fetchImpl)
+  const user = envelopeData(profileBody)
+  if (user === null) throw new OidcError('UNAVAILABLE', 200, 'missing-profile')
+  const subject = firstString(user, ['id', 'iamUserId', 'sub'])
+  if (subject === undefined || !validSubject(subject)) {
+    throw new OidcError('AUTH_INVALID', 200, 'missing-subject')
+  }
+  const username = firstString(user, ['username', 'account', 'loginName'])
+  const email = firstString(user, ['email'])
+  return {
+    issuer: config.issuer,
+    subject,
+    ...(username === undefined ? {} : { username }),
+    ...(email === undefined ? {} : { email }),
+  }
+}
