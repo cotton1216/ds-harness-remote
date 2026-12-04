@@ -7,12 +7,17 @@
  *
  * 除校验 `state`、换票、进设备页之外，还要处理授权页拒绝（`error=access_denied`），
  * 给用户一个能回到登录页的出口，而不是停在空白页。
+ *
+ * `access_denied` 有两种完全不同的成因，必须分开说：
+ * 用户自己点了「拒绝」→ 说取消；IAM 判定账号没有该应用权限（`error_description`
+ * 含 `not authorized`）→ 不是取消，要引导「切换账号」。一律说「你取消了账号登录」
+ * 会让有权限的人以为是手滑，实际是账号选错了。
  */
 import { Alert, Button, Result, Spin, Typography } from 'antd'
 import { useEffect, useRef, useState } from 'react'
-import { exchangeAiserverCode, exchangeOidcCode, type Account } from './api'
-import { takeAiserverPending } from './aiserver'
-import { takePending } from './oidc'
+import { authConfig, exchangeAiserverCode, exchangeOidcCode, type Account } from './api'
+import { clearLoginPending, takeAiserverPending } from './aiserver'
+import { buildAuthorizeUrl, takePending } from './oidc'
 import { navigate } from './main'
 
 const { Text } = Typography
@@ -31,7 +36,9 @@ function readCallbackParams(): URLSearchParams {
 }
 
 export function OidcCallback({ onAuthSuccess }: { onAuthSuccess: (account: Account) => void }) {
-  const [error, setError] = useState('')
+  /** `null` 表示还没出错；`kind` 决定要不要给「切换账号」这条出路。 */
+  const [error, setError] = useState<{ kind: 'cancelled' | 'noAccess' | 'failed'; text: string } | null>(null)
+  const [switching, setSwitching] = useState(false)
   const started = useRef(false)
 
   useEffect(() => {
@@ -41,17 +48,25 @@ export function OidcCallback({ onAuthSuccess }: { onAuthSuccess: (account: Accou
     const params = readCallbackParams()
     const denied = params.get('error')
     if (denied !== null) {
-      setError(denied === 'access_denied' ? '你取消了账号登录。' : '账号登录未能完成，请重试。')
+      const description = params.get('error_description') ?? ''
+      if (denied === 'access_denied' && /not authorized/i.test(description)) {
+        // 账号本身没被授予「如意 AI 客户端」：换账号才有意义，重试同一个账号只会再被挡。
+        setError({ kind: 'noAccess', text: '当前账号没有访问如意 AI 的权限。请切换有权限的企业账号后重试。' })
+      } else if (denied === 'access_denied') {
+        setError({ kind: 'cancelled', text: '你取消了账号登录。' })
+      } else {
+        setError({ kind: 'failed', text: description !== '' ? `账号登录未能完成：${description}` : '账号登录未能完成，请重试。' })
+      }
       return
     }
     const code = params.get('code')
-    if (!code) { setError('回调缺少授权码，请重新登录。'); return }
+    if (!code) { setError({ kind: 'failed', text: '回调缺少授权码，请重新登录。' }); return }
 
     // 先看是不是如意账号登录发起的：这套的 pending 独立存放，存在就优先用。
     const aserver = takeAiserverPending()
     if (aserver !== undefined) {
       // state 不匹配说明这个回调不是本次登录发起的，直接拒绝而不是尝试换票。
-      if (params.get('state') !== aserver.state) { setError('登录状态校验失败，请重新登录。'); return }
+      if (params.get('state') !== aserver.state) { setError({ kind: 'failed', text: '登录状态校验失败，请重新登录。' }); return }
       void (async () => {
         try {
           const account = await exchangeAiserverCode({
@@ -62,16 +77,16 @@ export function OidcCallback({ onAuthSuccess }: { onAuthSuccess: (account: Accou
           })
           onAuthSuccess(account)
         } catch (err) {
-          setError(err instanceof Error ? err.message : '如意账号登录失败，请重试。')
+          setError({ kind: 'failed', text: err instanceof Error ? err.message : '如意账号登录失败，请重试。' })
         }
       })()
       return
     }
 
     const pending = takePending()
-    if (pending === undefined) { setError('登录会话已过期，请重新发起登录。'); return }
+    if (pending === undefined) { setError({ kind: 'failed', text: '登录会话已过期，请重新发起登录。' }); return }
     // state 不匹配说明这个回调不是本次登录发起的，直接拒绝而不是尝试换票。
-    if (params.get('state') !== pending.state) { setError('登录状态校验失败，请重新登录。'); return }
+    if (params.get('state') !== pending.state) { setError({ kind: 'failed', text: '登录状态校验失败，请重新登录。' }); return }
     void (async () => {
       try {
         const account = await exchangeOidcCode({
@@ -83,12 +98,32 @@ export function OidcCallback({ onAuthSuccess }: { onAuthSuccess: (account: Accou
         })
         onAuthSuccess(account)
       } catch (err) {
-        setError(err instanceof Error ? err.message : '统一身份登录失败，请重试。')
+        setError({ kind: 'failed', text: err instanceof Error ? err.message : '统一身份登录失败，请重试。' })
       }
     })()
   }, [onAuthSuccess])
 
-  if (error === '') {
+  /**
+   * 换一个企业账号重新走授权。
+   *
+   * IAM 默认复用浏览器里的 SSO 会话，直接重发授权只会拿回同一个被拒的账号，
+   * 所以这里必须带 `prompt=login`，让 IAM 跳到自己的账密登录页重新选人。
+   */
+  async function switchAccount() {
+    setSwitching(true)
+    try {
+      const config = await authConfig()
+      if (config.oidc !== null) {
+        clearLoginPending()
+        window.location.assign(await buildAuthorizeUrl(config.oidc, { promptLogin: true }))
+        return
+      }
+    } catch { /* 拿不到配置就退回登录页，由用户手动点登录 */ }
+    setSwitching(false)
+    navigate('/app/login')
+  }
+
+  if (error === null) {
     return <main className="auth-page"><section className="auth-content auth-callback">
       <Spin size="large" />
       <Text className="auth-callback-hint">正在完成登录…</Text>
@@ -97,9 +132,12 @@ export function OidcCallback({ onAuthSuccess }: { onAuthSuccess: (account: Accou
   return <main className="auth-page"><section className="auth-content auth-callback">
     <Result
       status="warning"
-      title="无法完成登录"
-      subTitle={<Alert type="error" showIcon message={error} />}
-      extra={<Button type="primary" onClick={() => navigate('/app/login')}>返回登录</Button>}
+      title={error.kind === 'noAccess' ? '当前账号没有访问权限' : '无法完成登录'}
+      subTitle={<Alert type="error" showIcon message={error.text} />}
+      extra={<>
+        {error.kind === 'noAccess' && <Button type="primary" loading={switching} onClick={() => void switchAccount()}>切换账号登录</Button>}
+        <Button type={error.kind === 'noAccess' ? 'default' : 'primary'} onClick={() => navigate('/app/login')}>返回登录</Button>
+      </>}
     />
   </section></main>
 }
