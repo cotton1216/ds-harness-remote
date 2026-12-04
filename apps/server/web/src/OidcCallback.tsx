@@ -84,11 +84,15 @@ export function OidcCallback({ onAuthSuccess }: { onAuthSuccess: (account: Accou
     }
 
     const pending = takePending()
-    if (pending === undefined) {
+    // 门户票据优先：`sso_code` 一定不是本应用的授权码，本地残留的 pending 与它无关。
+    if (code.startsWith('sso_code_')) {
       // PaaS 工作台点「进入应用」时，门户用平台自己的 `sso_code` 直接打开本页，
-      // 这不是本应用发起的 OIDC 授权，本地没有 pending。它不是「登录过期」：
-      // 借浏览器里仍然有效的 IAM SSO 会话重跑一次本应用授权，用户不用再输入。
-      if (code.startsWith('sso_code_')) { void resumeWithSsoSession(); return }
+      // 这不是本应用发起的 OIDC 授权。它不是「登录过期」：借浏览器里仍然有效的
+      // IAM SSO 会话重跑一次本应用授权，用户不用再输入。
+      void resumeWithSsoSession()
+      return
+    }
+    if (pending === undefined) {
       setError({ kind: 'failed', text: '登录会话已过期，请重新发起登录。' })
       return
     }
