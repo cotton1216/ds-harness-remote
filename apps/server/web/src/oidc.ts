@@ -54,8 +54,13 @@ export async function codeChallenge(verifier: string): Promise<string> {
   return base64Url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))
 }
 
-/** 生成待校验参数并拼出授权地址。调用方负责跳转。 */
-export async function buildAuthorizeUrl(config: OidcLoginConfig): Promise<string> {
+/**
+ * 生成待校验参数并拼出授权地址。调用方负责跳转。
+ *
+ * `promptLogin` 用于「切换账号」：IAM 默认复用浏览器里的 SSO 会话，账号没权限时
+ * 会立刻被挡回来，因此必须显式要求重新认证（IAM 会跳到自己的账密登录页）。
+ */
+export async function buildAuthorizeUrl(config: OidcLoginConfig, options?: { promptLogin?: boolean }): Promise<string> {
   // 48 字节 → 64 个 base64url 字符，落在 IAM 与中继都接受的 43–128 区间中部。
   const verifier = randomToken(48)
   const pending: Pending = { state: randomToken(16), nonce: randomToken(16), verifier, redirectUri: config.redirectUri }
@@ -69,6 +74,7 @@ export async function buildAuthorizeUrl(config: OidcLoginConfig): Promise<string
   url.searchParams.set('nonce', pending.nonce)
   url.searchParams.set('code_challenge', await codeChallenge(verifier))
   url.searchParams.set('code_challenge_method', 'S256')
+  if (options?.promptLogin === true) url.searchParams.set('prompt', 'login')
   return url.toString()
 }
 
