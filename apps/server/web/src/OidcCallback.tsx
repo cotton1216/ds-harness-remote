@@ -84,7 +84,14 @@ export function OidcCallback({ onAuthSuccess }: { onAuthSuccess: (account: Accou
     }
 
     const pending = takePending()
-    if (pending === undefined) { setError({ kind: 'failed', text: '登录会话已过期，请重新发起登录。' }); return }
+    if (pending === undefined) {
+      // PaaS 工作台点「进入应用」时，门户用平台自己的 `sso_code` 直接打开本页，
+      // 这不是本应用发起的 OIDC 授权，本地没有 pending。它不是「登录过期」：
+      // 借浏览器里仍然有效的 IAM SSO 会话重跑一次本应用授权，用户不用再输入。
+      if (code.startsWith('sso_code_')) { void resumeWithSsoSession(); return }
+      setError({ kind: 'failed', text: '登录会话已过期，请重新发起登录。' })
+      return
+    }
     // state 不匹配说明这个回调不是本次登录发起的，直接拒绝而不是尝试换票。
     if (params.get('state') !== pending.state) { setError({ kind: 'failed', text: '登录状态校验失败，请重新登录。' }); return }
     void (async () => {
@@ -102,6 +109,26 @@ export function OidcCallback({ onAuthSuccess }: { onAuthSuccess: (account: Accou
       }
     })()
   }, [onAuthSuccess])
+
+  /**
+   * 从 PaaS 门户进来时补跑一次本应用授权。
+   *
+   * 不带 `prompt=login`：要的正是复用浏览器里已有的 IAM SSO 会话，让用户无感。
+   * 会话失效或没有中继权限时，IAM 会按既有分支回 `error=…`，不会卡在这里。
+   */
+  async function resumeWithSsoSession() {
+    setSwitching(true)
+    try {
+      const config = await authConfig()
+      if (config.oidc !== null) {
+        clearLoginPending()
+        window.location.assign(await buildAuthorizeUrl(config.oidc))
+        return
+      }
+    } catch { /* 拿不到配置就退回登录页，由用户手动点登录 */ }
+    setSwitching(false)
+    navigate('/app/login')
+  }
 
   /**
    * 换一个企业账号重新走授权。
