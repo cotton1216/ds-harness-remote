@@ -227,11 +227,20 @@ async function withQueueLock<T>(lock: string, operation: () => Promise<T>): Prom
   const id = `${process.pid}-${uuidV7()}`
   const holder = `${lock}.holder-${id}`
   // Publish intent first. A later contender must see this record before it chooses a ticket.
-  await publishExclusive(holder, `${id} choosing\n`)
-  try {
-    const ticket = 1 + (await participants(lock)).reduce((max, entry) => Math.max(max, entry.ticket ?? 0), 0)
-    if (!Number.isSafeInteger(ticket)) throw new ServerCredentialsBusyError()
-    await atomicWritePrivate(holder, `${id} ${ticket}\n`)
+  const choosing = await publishExclusive(holder, `${id} choosing\n`)
+  return withQueuePath(holder, async () => {
+    // Windows can reject replacing the holder if its original hard-link name was already removed.
+    const ticket = await withQueuePath(choosing, async () => {
+      const next = 1 + (await participants(lock)).reduce((max, entry) => Math.max(max, entry.ticket ?? 0), 0)
+      if (!Number.isSafeInteger(next)) throw new ServerCredentialsBusyError()
+      // Migration verifies one creation name per hard-linked holder after a crash.
+      const staged = await stageQueueRecord(`${lock}.holder-${process.pid}-${uuidV7()}`, `${id} ${next}\n`)
+      try {
+        await chmod(staged, 0o600)
+        await rename(staged, holder)
+      } catch (error) { return removeFailedQueuePath(staged, error) }
+      return next
+    })
     for (;;) {
       const entries = await participants(lock)
       const preceding = entries.some(entry => entry.id !== id && (entry.ticket === undefined
@@ -241,9 +250,7 @@ async function withQueueLock<T>(lock: string, operation: () => Promise<T>): Prom
       await new Promise(resolve => setTimeout(resolve, 50))
     }
     return await operation()
-  } finally {
-    await rm(holder, { force: true })
-  }
+  })
 }
 
 export class ServerCredentialsInvalidError extends SafeCodedError<'SERVER_CREDENTIALS_INVALID'> {
@@ -272,7 +279,8 @@ async function ensureQueueMarker(lock: string, deadline: number): Promise<void> 
   // Old versions use this path as their lock. Keep them outside the new queue.
   for (;;) {
     try {
-      await publishExclusive(lock, SERVER_CREDENTIALS_QUEUE_MARKER)
+      const source = await publishExclusive(lock, SERVER_CREDENTIALS_QUEUE_MARKER)
+      await rm(source, { force: true })
       return
     } catch (error) {
       if (error instanceof ServerCredentialsLockUnsupportedError) {
@@ -320,9 +328,32 @@ async function participants(lock: string): Promise<QueueParticipant[]> {
 const HARD_LINK_UNSUPPORTED_CODES = new Set(['EXDEV', 'EOPNOTSUPP', 'ENOTSUP', 'ENOSYS'])
 const HARD_LINK_PERMISSION_CODES = new Set(['EPERM', 'EACCES'])
 
-async function publishExclusive(path: string, record: string): Promise<void> {
-  const temporary = `${path}.${process.pid}.${uuidV7()}.tmp`
-  await writeFile(temporary, record, { mode: 0o600, flag: 'wx' })
+async function removeFailedQueuePath(path: string, error: unknown): Promise<never> {
+  try { await rm(path, { force: true }) } catch (cleanup) {
+    throw new AggregateError([error, cleanup], 'Failed to clean up queue record', { cause: error })
+  }
+  throw error
+}
+
+async function withQueuePath<T>(path: string, operation: () => Promise<T>): Promise<T> {
+  let result: T
+  try { result = await operation() } catch (error) { return removeFailedQueuePath(path, error) }
+  await rm(path, { force: true })
+  return result
+}
+
+async function stageQueueRecord(prefix: string, record: string): Promise<string> {
+  const temporary = `${prefix}.${process.pid}.${uuidV7()}.tmp`
+  const file = await openPrivateFile(temporary, 'wx', 0o600)
+  try {
+    try { await file.writeFile(record) } finally { await file.close() }
+  } catch (error) { return removeFailedQueuePath(temporary, error) }
+  return temporary
+}
+
+/** The caller owns the creation name after the completed record is linked into the queue. */
+async function publishExclusive(path: string, record: string): Promise<string> {
+  const temporary = await stageQueueRecord(path, record)
   try {
     try { await link(temporary, path) } catch (error) {
       if (error instanceof Error && 'code' in error) {
@@ -345,7 +376,8 @@ async function publishExclusive(path: string, record: string): Promise<void> {
       }
       throw error
     }
-  } finally { await rm(temporary, { force: true }) }
+  } catch (error) { return removeFailedQueuePath(temporary, error) }
+  return temporary
 }
 
 async function isLockContention(error: unknown, path: string): Promise<boolean> {

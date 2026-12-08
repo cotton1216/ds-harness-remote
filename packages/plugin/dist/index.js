@@ -74127,13 +74127,22 @@ async function withQueueLock(lock, operation) {
   await ensureQueueMarker(lock, deadline);
   const id7 = `${process.pid}-${uuidV7()}`;
   const holder = `${lock}.holder-${id7}`;
-  await publishExclusive(holder, `${id7} choosing
+  const choosing = await publishExclusive(holder, `${id7} choosing
 `);
-  try {
-    const ticket = 1 + (await participants(lock)).reduce((max, entry) => Math.max(max, entry.ticket ?? 0), 0);
-    if (!Number.isSafeInteger(ticket)) throw new ServerCredentialsBusyError();
-    await atomicWritePrivate(holder, `${id7} ${ticket}
+  return withQueuePath(holder, async () => {
+    const ticket = await withQueuePath(choosing, async () => {
+      const next = 1 + (await participants(lock)).reduce((max, entry) => Math.max(max, entry.ticket ?? 0), 0);
+      if (!Number.isSafeInteger(next)) throw new ServerCredentialsBusyError();
+      const staged = await stageQueueRecord(`${lock}.holder-${process.pid}-${uuidV7()}`, `${id7} ${next}
 `);
+      try {
+        await chmod(staged, 384);
+        await rename(staged, holder);
+      } catch (error62) {
+        return removeFailedQueuePath(staged, error62);
+      }
+      return next;
+    });
     for (; ; ) {
       const entries = await participants(lock);
       const preceding = entries.some((entry) => entry.id !== id7 && (entry.ticket === void 0 || entry.ticket < ticket || entry.ticket === ticket && entry.id < id7));
@@ -74142,9 +74151,7 @@ async function withQueueLock(lock, operation) {
       await new Promise((resolve14) => setTimeout(resolve14, 50));
     }
     return await operation();
-  } finally {
-    await rm(holder, { force: true });
-  }
+  });
 }
 var ServerCredentialsInvalidError = class extends SafeCodedError {
   constructor(message = "") {
@@ -74170,7 +74177,8 @@ var SERVER_CREDENTIALS_QUEUE_MARKER = "DSH_REFRESH_LOCK_V2\n";
 async function ensureQueueMarker(lock, deadline) {
   for (; ; ) {
     try {
-      await publishExclusive(lock, SERVER_CREDENTIALS_QUEUE_MARKER);
+      const source = await publishExclusive(lock, SERVER_CREDENTIALS_QUEUE_MARKER);
+      await rm(source, { force: true });
       return;
     } catch (error62) {
       if (error62 instanceof ServerCredentialsLockUnsupportedError) {
@@ -74211,9 +74219,40 @@ async function participants(lock) {
 }
 var HARD_LINK_UNSUPPORTED_CODES = /* @__PURE__ */ new Set(["EXDEV", "EOPNOTSUPP", "ENOTSUP", "ENOSYS"]);
 var HARD_LINK_PERMISSION_CODES = /* @__PURE__ */ new Set(["EPERM", "EACCES"]);
+async function removeFailedQueuePath(path, error62) {
+  try {
+    await rm(path, { force: true });
+  } catch (cleanup) {
+    throw new AggregateError([error62, cleanup], "Failed to clean up queue record", { cause: error62 });
+  }
+  throw error62;
+}
+async function withQueuePath(path, operation) {
+  let result;
+  try {
+    result = await operation();
+  } catch (error62) {
+    return removeFailedQueuePath(path, error62);
+  }
+  await rm(path, { force: true });
+  return result;
+}
+async function stageQueueRecord(prefix, record14) {
+  const temporary = `${prefix}.${process.pid}.${uuidV7()}.tmp`;
+  const file2 = await openPrivateFile(temporary, "wx", 384);
+  try {
+    try {
+      await file2.writeFile(record14);
+    } finally {
+      await file2.close();
+    }
+  } catch (error62) {
+    return removeFailedQueuePath(temporary, error62);
+  }
+  return temporary;
+}
 async function publishExclusive(path, record14) {
-  const temporary = `${path}.${process.pid}.${uuidV7()}.tmp`;
-  await writeFile(temporary, record14, { mode: 384, flag: "wx" });
+  const temporary = await stageQueueRecord(path, record14);
   try {
     try {
       await link(temporary, path);
@@ -74234,9 +74273,10 @@ async function publishExclusive(path, record14) {
       }
       throw error62;
     }
-  } finally {
-    await rm(temporary, { force: true });
+  } catch (error62) {
+    return removeFailedQueuePath(temporary, error62);
   }
+  return temporary;
 }
 async function isLockContention(error62, path) {
   if (!(error62 instanceof Error) || !("code" in error62)) return false;
