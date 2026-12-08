@@ -134,6 +134,8 @@ export class HostPluginRuntime {
     private readonly codexStartupGraceMs: number = CODEX_STARTUP_GRACE_MS,
     attachmentHostPath?: (ref: MessageFileAttachment) => string | undefined,
     fullAccessPresetEnabled?: () => boolean,
+    /** Host 上的 `dshGo` 桥服务，用于按已认证连接下发 app 凭据。 */
+    private readonly dshGoService?: () => { readonly hostToken?: unknown } | undefined,
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
@@ -339,6 +341,7 @@ export class HostPluginRuntime {
         ),
         context.grantScope,
         context.enableLargeSecureMessages,
+        this.dshGoService,
       )
     }, this.logger)
     if (config.serverUrl !== undefined) {

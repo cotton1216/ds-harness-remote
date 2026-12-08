@@ -65323,6 +65323,7 @@ var rpcMethods = [
   "harness.remote.compaction.status",
   "harness.remote.compaction.cancel",
   "loopback.call",
+  "dshGo.credential",
   "codex.app.call",
   "codex.app.respond",
   "codex.app.stream.open",
@@ -118559,6 +118560,7 @@ var apiMethods = /* @__PURE__ */ new Set([
   "harness.remote.compaction.status",
   "harness.remote.compaction.cancel",
   "loopback.call",
+  "dshGo.credential",
   "codex.app.call",
   "codex.app.respond",
   "codex.app.stream.open",
@@ -118597,7 +118599,7 @@ var HOST_CAPABILITIES = [
   "agent.acp.transfer.v1"
 ];
 var RpcRouter = class {
-  constructor(maxPending = 128, logger2, _reserved, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, compaction, lanUpload, transportUpgrade, sessionTransfer, dshWeb, lanWeb, sameLinkIpv6Endpoints, workspaceGit, attention, allowedDomains, enableLargeSecureMessages) {
+  constructor(maxPending = 128, logger2, _reserved, harnessRemote, capabilities = () => HOST_CAPABILITIES, codex, acp, loopback, workspaceTypes, pluginRoute, workspaceUpload, compaction, lanUpload, transportUpgrade, sessionTransfer, dshWeb, lanWeb, sameLinkIpv6Endpoints, workspaceGit, attention, allowedDomains, enableLargeSecureMessages, dshGoService) {
     this.maxPending = maxPending;
     this.logger = logger2;
     this.harnessRemote = harnessRemote;
@@ -118619,6 +118621,7 @@ var RpcRouter = class {
     this.attention = attention;
     this.allowedDomains = allowedDomains;
     this.enableLargeSecureMessages = enableLargeSecureMessages;
+    this.dshGoService = dshGoService;
   }
   active = 0;
   async closePeerStreams() {
@@ -118792,6 +118795,14 @@ var RpcRouter = class {
         return this.requireRemoteGateway().openStream(params);
       case "harness.remote.stream.close":
         return this.requireRemoteGateway().closeStream(params);
+      case "dshGo.credential": {
+        external_exports.object({}).strict().parse(params ?? {});
+        const token = this.dshGoService?.()?.hostToken;
+        if (typeof token !== "string" || token.length < 16) {
+          throw new RpcError("FEATURE_NOT_SUPPORTED", "This Host has no dsh-go bridge credential.");
+        }
+        return { token };
+      }
       case "loopback.call": {
         if (this.loopback === void 0) throw new RpcError("FEATURE_NOT_SUPPORTED", "Loopback preview is unavailable on this Host.");
         return this.loopback.call(params);
@@ -123312,7 +123323,7 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 // packages/plugin/src/service.ts
 var CODEX_STARTUP_GRACE_MS = 1500;
 var HostPluginRuntime = class {
-  constructor(config2, identities, logger2, localGateway, _reserved, terminalSpawner, pluginRoutes, schedule, transferServices, resolveDshWeb, codexStartupGraceMs = CODEX_STARTUP_GRACE_MS, attachmentHostPath, fullAccessPresetEnabled) {
+  constructor(config2, identities, logger2, localGateway, _reserved, terminalSpawner, pluginRoutes, schedule, transferServices, resolveDshWeb, codexStartupGraceMs = CODEX_STARTUP_GRACE_MS, attachmentHostPath, fullAccessPresetEnabled, dshGoService) {
     this.config = config2;
     this.identities = identities;
     this.logger = logger2;
@@ -123321,6 +123332,7 @@ var HostPluginRuntime = class {
     this.pluginRoutes = pluginRoutes;
     this.schedule = schedule;
     this.codexStartupGraceMs = codexStartupGraceMs;
+    this.dshGoService = dshGoService;
     this.terminalEnabled = config2.terminal.enabled;
     this.loopbackPorts = [...config2.loopback.ports];
     for (const port of this.loopbackPorts) this.webServicePolicies.set(port, new AbortController());
@@ -123511,7 +123523,8 @@ var HostPluginRuntime = class {
           (event2) => send(createEvent("attention.follow.event", event2))
         ),
         context.grantScope,
-        context.enableLargeSecureMessages
+        context.enableLargeSecureMessages,
+        this.dshGoService
       );
     }, this.logger);
     if (config2.serverUrl !== void 0) {
@@ -125403,6 +125416,10 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false) {
         () => {
           const presets = safeGetService2(ctx, "permissionPresets") ?? safeGetService2(rootContext(ctx), "permissionPresets");
           return presets?.resolve?.("danger-full-access")?.sandbox === "danger-full-access";
+        },
+        () => {
+          const service = safeGetService2(ctx, "dshGo") ?? safeGetService2(rootContext(ctx), "dshGo");
+          return service;
         }
       );
       let nextClientRuntime;

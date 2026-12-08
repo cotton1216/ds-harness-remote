@@ -413,6 +413,10 @@ async function activate(
             { resolve?(name: string): { sandbox?: string } } | undefined
           return presets?.resolve?.('danger-full-access')?.sandbox === 'danger-full-access'
         },
+        () => {
+          const service = safeGetService(ctx, 'dshGo') ?? safeGetService(rootContext(ctx), 'dshGo')
+          return service as { readonly hostToken?: unknown } | undefined
+        },
       )
 
       let nextClientRuntime: ClientModeRuntime | undefined

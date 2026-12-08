@@ -394,3 +394,15 @@ describe('访客域白名单', () => {
     expect(blocked).toMatchObject({ type: 'rpc.error', payload: { code: 'MEMBERSHIP_REQUIRED' } })
   })
 })
+
+describe('dsh-go 桥凭据', () => {
+  it('已认证连接可取到桥 appToken，没装桥则拒绝', async () => {
+    const token = 'a'.repeat(32)
+    const router = new RpcRouter(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, () => ({ hostToken: token }))
+    const ok = await router.handle(createRpcRequest('dshGo.credential', {}))
+    expect(ok).toMatchObject({ type: 'rpc.response', payload: { result: { token } } })
+    const bare = new RpcRouter(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined)
+    const missing = await bare.handle(createRpcRequest('dshGo.credential', {}))
+    expect(missing).toMatchObject({ type: 'rpc.error', payload: { code: 'FEATURE_NOT_SUPPORTED' } })
+  })
+})

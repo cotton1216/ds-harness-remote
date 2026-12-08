@@ -90,6 +90,7 @@ const apiMethods = new Set([
   'harness.remote.compaction.status',
   'harness.remote.compaction.cancel',
   'loopback.call',
+  'dshGo.credential',
   'codex.app.call',
   'codex.app.respond',
   'codex.app.stream.open',
@@ -163,6 +164,8 @@ export class RpcRouter {
     /** 访客连接只开放这些域（方法前缀）；账号成员不传，保持全量。 */
     private readonly allowedDomains?: readonly string[],
     private readonly enableLargeSecureMessages?: () => void,
+    /** Host 上的 `dshGo` 服务（桥）；仅取 app 凭据，不做其它调用。 */
+    private readonly dshGoService?: () => { readonly hostToken?: unknown } | undefined,
   ) {}
 
   async closePeerStreams(): Promise<void> {
@@ -327,6 +330,14 @@ export class RpcRouter {
       case 'harness.remote.transfer.close': return this.requireRemoteGateway().closeTransfer(params)
       case 'harness.remote.stream.open': return this.requireRemoteGateway().openStream(params)
       case 'harness.remote.stream.close': return this.requireRemoteGateway().closeStream(params)
+      case 'dshGo.credential': {
+        z.object({}).strict().parse(params ?? {})
+        const token = this.dshGoService?.()?.hostToken
+        if (typeof token !== 'string' || token.length < 16) {
+          throw new RpcError('FEATURE_NOT_SUPPORTED', 'This Host has no dsh-go bridge credential.')
+        }
+        return { token }
+      }
       case 'loopback.call': {
         if (this.loopback === undefined) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Loopback preview is unavailable on this Host.')
         return this.loopback.call(params)

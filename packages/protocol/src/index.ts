@@ -280,6 +280,7 @@ export const rpcMethods = [
   'harness.remote.compaction.status',
   'harness.remote.compaction.cancel',
   'loopback.call',
+  'dshGo.credential',
   'codex.app.call',
   'codex.app.respond',
   'codex.app.stream.open',
