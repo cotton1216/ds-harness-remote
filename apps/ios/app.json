@@ -6,7 +6,7 @@
       "dshremote",
       "ruyiappios"
     ],
-    "version": "0.6.9",
+    "version": "0.6.10",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -14,7 +14,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "io.github.liguobao.dshremote.iamsso",
-      "buildNumber": "77",
+      "buildNumber": "78",
       "infoPlist": {
         "CFBundleDisplayName": "如意AI",
         "NSSupportsLiveActivities": true,

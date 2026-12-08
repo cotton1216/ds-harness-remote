@@ -874,7 +874,7 @@ const jaJP = {
     identityChangedError: "デバイスのセキュリティ識別情報が変更されたため、データを保護するために自動信頼を停止しました。設定からローカルデータを消去するかデバイスを再バインドしてください。",
     loadFailed: "デバイスの詳細を読み込めませんでした。ネットワーク接続を確認して更新してください。",
   },
-  sessionInfo: { title: "会話情報", workspaceInfo: "ワークスペース情報", host: "ホスト", workspaceDirectory: "ワークスペースディレクトリ", sessionDirectory: "会話ディレクトリ" },
+  sessionInfo: { title: "会話情報", workspaceInfo: "ワークスペース情報", host: "ホスト", workspaceDirectory: "ワークスペースディレクトリ", sessionDirectory: "会話ディレクトリ", usageTitle: 'トークン使用量', usageSent: '送信', usageReceived: '受信', usageCacheRate: 'キャッシュ読み取り比率', usageContextWindow: 'コンテキストウィンドウ', usageUnavailable: '利用データなし' },
   sessions: {
     archive: "会話をアーカイブする",
     archiveTitle: "この会話をアーカイブしますか?",
@@ -1331,7 +1331,7 @@ const jaJP = {
     OPENCODE_UNAVAILABLE: "このデバイスでは OpenCode を利用できません。コンピューターで OpenCode が有効になっており、実行中であることを確認してください。",
     OPENCODE_BINARY_UNAVAILABLE: "コンピューターで OpenCode CLI を起動できませんでした。インストール状況と環境設定を確認してください。",
     ACP_HISTORY_TOO_LARGE: "この会話履歴はリモート転送の上限を超えています。会話リストを更新するか、新しい会話を開始してください。",
-    ACP_PROCESS_LIMIT: "コンピューターで有効なエージェントセッションが多すぎます。いくつかのセッションを閉じてから、もう一度お試しください。",
+    ACP_PROCESS_LIMIT: "コンピューターで同時に実行中のエージェントセッションが多すぎます。いくつかの応答が終わるのを待つか停止してから、もう一度お試しください。",
     ACP_SESSION_NOT_LOADED: "この会話はまだ読み込まれていません。開き直してからもう一度お試しください。",
     ACP_SESSION_ARCHIVED: "この OpenCode の会話はアーカイブ済みのため、変更できなくなりました。",
     INTERNAL_ERROR: "現在このリクエストを完了できませんでした。後でもう一度お試しください。",

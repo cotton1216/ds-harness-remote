@@ -1,3 +1,6 @@
+import { tmpFileRoot } from './tmp-file-root.js'
+import { WorkspaceDownloadPeer } from './workspace-download-peer.js'
+import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
 import { compactHistory } from './compact-history.js'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
@@ -20,8 +23,8 @@ import {
   encodeMessage,
   HARNESS_API_TRANSFER_CHUNK_BYTES,
   MAX_ACTIVE_TRANSFERS_PER_DIRECTION,
-  MAX_ALPHA_STREAMS_PER_CONNECTION,
   MAX_HARNESS_API_TRANSFER_BYTES,
+  MAX_COMPLETE_WORKSPACE_READ_BYTES,
   MAX_SECURE_MESSAGE_BYTES,
   TRANSFER_IDLE_MS,
   type WorkspaceGitTurnOutcome,
@@ -31,6 +34,7 @@ import { TerminalPolicy, TERMINAL_CALLS, TERMINAL_STREAMS } from './terminal-pol
 import { harnessSessionGeneration } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
 import { createHostChildDirectory, ensureHostWorkspaceDirectory, listRemoteDirectory } from './remote-directory-browser.js'
+import { assertAllowedWorkspacePath } from './workspace-path-guard.js'
 import { RpcError } from './rpc-router.js'
 import { workspaceFileFailure, workspaceFileFailureReason } from './safe-error.js'
 import type { LocalTypertGateway, TypertRpcResult } from './typert-gateway-contract.js'
@@ -106,7 +110,7 @@ const workspaceSearchPayloadSchema = z.object({ args: z.object({
   }).strict(),
 }).strict() }).strict()
 
-const MAX_ACTIVE_STREAMS = MAX_ALPHA_STREAMS_PER_CONNECTION
+const MAX_ACTIVE_STREAMS = 64
 const MAX_ACTIVE_TRANSFERS = MAX_ACTIVE_TRANSFERS_PER_DIRECTION
 const DEFAULT_CALL_TIMEOUT_MS = 60_000
 const SPEECH_TRANSCRIBE_TIMEOUT_MS = 3 * 60_000
@@ -350,6 +354,10 @@ export interface HarnessForwardedEventsObserver {
 export class HarnessRemoteBridge {
   compactHistoryEnabled = false
   private readonly lifetime = new AbortController()
+  readonly workspaceDownloads = new WorkspaceDownloadPeer(
+    (endpoint, args) => this.call({ endpoint: `workspaceFiles/${endpoint}`, payload: { args } }, true),
+    () => workspaceUploadMaxBytes(this.workspaceReadTransport?.mode?.(), this.workspaceReadTransport?.member?.()),
+  )
   private readonly streams = new Map<string, ActiveRemoteStream>()
   private readonly transfers = new PeerTransferStore({
     label: 'Harness Remote',
@@ -378,11 +386,13 @@ export class HarnessRemoteBridge {
     private readonly forwardedEventsObserver?: HarnessForwardedEventsObserver,
     private readonly sessionListCache?: HostSessionListCache,
     private readonly turnDiff?: TurnDiffLifecycleObserver,
+    private readonly workspaceReadTransport?: { mode?: () => string | undefined; member?: () => boolean },
+    private readonly fullAccessPresetEnabled?: () => boolean,
   ) {
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : undefined
   }
 
-  async call(input: unknown): Promise<TypertRpcResult> {
+  async call(input: unknown, binaryWorkspaceRead = false): Promise<TypertRpcResult> {
     let params = callSchema.parse(input) as HarnessRemoteCallParams
     if ((params.endpoint === 'remoteUploads/upload' || params.endpoint === 'remoteImages/upload') && this.uploadAttachment !== undefined) {
       const payload = z.object({ args: z.unknown() }).strict().parse(params.payload)
@@ -453,6 +463,20 @@ export class HarnessRemoteBridge {
       const request = requestArgs(params.payload)
       const folder = typeof request.path === 'string' ? request.path : ''
       await ensureHostWorkspaceDirectory(folder)
+    }
+    if (params.endpoint === 'session/create') {
+      const request = requestArgs(params.payload)
+      const workspaceId = typeof request.workspaceId === 'string' ? request.workspaceId.trim() : ''
+      const hasRawCwd = request.cwd !== undefined && request.cwd !== null
+      const rawCwd = typeof request.cwd === 'string' ? request.cwd : undefined
+      const hasWorkspaceId = workspaceId.length > 0
+      const hasCwd = rawCwd !== undefined && rawCwd.trim().length > 0
+      if (!hasWorkspaceId && !hasCwd) {
+        throw new RpcError('INVALID_MESSAGE', 'A workspaceId or explicit workspace cwd is required to create a session.')
+      }
+      if (hasRawCwd) {
+        await assertAllowedWorkspacePath(rawCwd)
+      }
     }
     const startedAt = performance.now()
     const timeoutMs = params.endpoint === 'speech/transcribe' ? SPEECH_TRANSCRIBE_TIMEOUT_MS : DEFAULT_CALL_TIMEOUT_MS
@@ -570,7 +594,8 @@ export class HarnessRemoteBridge {
 
       const wireResult = normalizeWorkspaceBinaryResult(params.endpoint,
         this.compactHistoryEnabled && ['session/page', 'session/events', 'session/history', 'subagent/history'].includes(params.endpoint)
-          ? compactHistory(filteredResult) : filteredResult)
+          ? compactHistory(filteredResult) : filteredResult, binaryWorkspaceRead)
+      this.completeWorkspaceResponseGuard(params, wireResult)?.()
       return reservation === undefined ? wireResult : this.terminal.result(params.endpoint, params.payload, wireResult, reservation)
     } catch (error) {
       if (promptSessionId !== undefined) {
@@ -707,7 +732,51 @@ export class HarnessRemoteBridge {
     const params = transferIdSchema.parse(input)
     const request = this.transfers.takeIncomingRequest(params.transferId, raw => callSchema.parse(raw))
     const response = await this.call(request)
-    return this.transfers.encodeResponse(params.transferId, response)
+    return this.transfers.encodeResponse(params.transferId, response, this.completeWorkspaceResponseGuard(request, response))
+  }
+
+  private completeWorkspaceResponseGuard(request: HarnessRemoteCallParams, response: TypertRpcResult): (() => void) | undefined {
+    if (request.endpoint !== 'workspaceFiles/readBytes' || !isCompleteWorkspaceRead(requestArgs(request.payload))
+      || !response.ok || !isJsonRecord(response.value)) return
+    const { data } = response.value
+    if (typeof data !== 'string' && !isBinary(data)) return
+    const bytes = typeof data === 'string' ? Buffer.byteLength(data, 'base64') : data.byteLength
+    return () => this.assertCompleteWorkspaceReadSize(bytes)
+  }
+
+  private assertCompleteWorkspaceReadSize(bytes: number): void {
+    const mode = this.workspaceReadTransport?.mode?.()
+    const member = this.workspaceReadTransport?.member?.()
+    const limit = Math.min(MAX_COMPLETE_WORKSPACE_READ_BYTES, workspaceUploadMaxBytes(mode, member))
+    if (bytes > limit) {
+      throw workspaceFileFailure('WORKSPACE_TOO_LARGE', 'The requested workspace file is too large.', 'too-large')
+    }
+  }
+
+  supportsBinaryWorkspaceRead(): boolean {
+    return isDshV022OrNewer(this.harnessVersion)
+  }
+
+  async openBinaryWorkspaceRead(input: unknown) {
+    if (!this.supportsBinaryWorkspaceRead()) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Binary workspace reads are unavailable.')
+    const { payload } = z.object({ payload: z.object({ args: z.record(z.string(), z.unknown()) }).strict() }).strict().parse(input)
+    if (!isCompleteWorkspaceRead(payload.args)) throw new RpcError('INVALID_MESSAGE', 'A complete workspace file read is required.')
+    const response = await this.call({ endpoint: 'workspaceFiles/readBytes', payload }, true)
+    if (!response.ok) return { kind: 'inline' as const, response }
+    if (!isJsonRecord(response.value)) throw new RpcError('INVALID_MESSAGE', 'Invalid workspace binary result.')
+    const { data, ...metadata } = response.value
+    const bytes = typeof data === 'string' ? Buffer.from(data, 'base64') : data
+    if (!isBinary(bytes)) throw new RpcError('INVALID_MESSAGE', 'Workspace binary result is missing bytes.')
+    const validate = () => this.assertCompleteWorkspaceReadSize(bytes.byteLength)
+    validate()
+    if (bytes.byteLength === 0) {
+      return { kind: 'inline' as const, response: { ok: true as const, value: { ...metadata, data: '' } } }
+    }
+    return { ...this.transfers.storeResponse(randomUUID(), bytes, true, validate), metadata }
+  }
+
+  readBinaryWorkspaceChunk(input: unknown) {
+    return { kind: 'workspace.binary.chunk', ...this.transfers.readBytes(transferReadSchema.parse(input), true) }
   }
 
   readTransfer(input: unknown): HarnessApiTransferReadResult {
@@ -837,6 +906,7 @@ export class HarnessRemoteBridge {
     const streams = [...this.streams.entries()]
     this.streams.clear()
     this.transfers.clear()
+    this.workspaceDownloads.closeAll()
     this.messageFiles.clear()
     for (const [, stream] of streams) stream.controller.abort(reason)
     await Promise.all([this.gateway.dispose?.(), this.codexWorkspace?.closeAll()])
@@ -1063,7 +1133,9 @@ export class HarnessRemoteBridge {
       const options = isRecord(args.options) ? args.options : {}
       if ('baseFile' in args || 'baseFile' in options) throw deny()
       if (!isRecord(options.range) && !isRecord(args.range)) {
-        if (reference.bytes > MAX_READ_BYTES) {
+        if (this.supportsBinaryWorkspaceRead()) {
+          this.assertCompleteWorkspaceReadSize(reference.bytes)
+        } else if (reference.bytes > MAX_READ_BYTES) {
           throw workspaceFileFailure('WORKSPACE_TOO_LARGE', 'The requested workspace file is too large.', 'too-large')
         }
         return { ...payload, args: { ...args, path } }
@@ -1116,6 +1188,23 @@ export class HarnessRemoteBridge {
       }
     }
 
+    // Recent Harness versions distinguish a complete binary read from a byte window.
+    const completeByteRead = endpoint === 'workspaceFiles/readBytes'
+      && isDshV022OrNewer(this.harnessVersion)
+      && isCompleteWorkspaceRead(args)
+
+    const inputPath = rawBaseFile ?? args.path
+    const fileRead = WORKSPACE_FILE_READ_ENDPOINTS.has(endpoint) || OFFICE_RENDER_ENDPOINTS.has(endpoint)
+    let external = typeof inputPath === 'string' && fileRead
+      ? await tmpFileRoot(inputPath, sessionWorkspace.root, sessionWorkspace.cwd) : undefined
+    if (!external && fileRead && typeof inputPath === 'string' && isAbsolute(inputPath)
+      && (process.platform !== 'win32' || /^[a-z]:[/\\][^:]*$/iu.test(inputPath))
+      && isPathOutside(relative(sessionWorkspace.root, inputPath)) && isPathOutside(relative(sessionWorkspace.cwd, inputPath))
+      && args.workspaceFileScopeId === sessionId && await this.sessionHasFullAccess(sessionId, signal)) {
+      external = { root: parse(inputPath).root, path: inputPath }
+    }
+    const root = external?.root ?? sessionWorkspace.root
+    const cwd = external?.root ?? sessionWorkspace.cwd
     let safeRel: string
     if (rawBaseFile !== undefined) {
       const path = typeof args.path === 'string' ? args.path : ''
@@ -1127,30 +1216,31 @@ export class HarnessRemoteBridge {
       if (baseSegments.some(segment => segment === '..')) {
         throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is outside the workspace.', 'outside-root')
       }
-      const safeBaseRel = await this.verifyWorkspacePathContainment(sessionWorkspace.root, rawBaseFile, endpoint, sessionWorkspace.cwd)
-      const baseCandidate = resolve(sessionWorkspace.root, safeBaseRel)
+      const safeBaseRel = await this.verifyWorkspacePathContainment(root, external?.path ?? rawBaseFile, endpoint, cwd)
+      const baseCandidate = resolve(root, safeBaseRel)
       const baseDir = dirname(baseCandidate)
       const targetCandidate = resolve(baseDir, path)
-      safeRel = await this.verifyWorkspacePathContainment(sessionWorkspace.root, targetCandidate, endpoint, sessionWorkspace.cwd)
+      safeRel = await this.verifyWorkspacePathContainment(root, targetCandidate, endpoint, cwd, completeByteRead)
     } else {
       const path = typeof args.path === 'string' ? args.path : '.'
       const pathSegments = process.platform === 'win32' ? path.replaceAll('\\', '/').split('/') : path.split('/')
       if (pathSegments.some(segment => segment === '..')) {
         throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is outside the workspace.', 'outside-root')
       }
-      safeRel = await this.verifyWorkspacePathContainment(sessionWorkspace.root, path, endpoint, sessionWorkspace.cwd)
+      safeRel = await this.verifyWorkspacePathContainment(root, external?.path ?? path, endpoint, cwd, completeByteRead)
     }
 
+    const verifiedPath = external ? resolve(root, safeRel) : safeRel
     let finalArgs: Record<string, unknown> = isRecord(rootPayload.args)
-      ? { ...rootPayload.args, path: safeRel }
-      : { ...rootPayload, path: safeRel }
+      ? { ...rootPayload.args, path: verifiedPath }
+      : { ...rootPayload, path: verifiedPath }
 
     if (isRecord(finalArgs.options)) {
       const { baseFile: _baseFile, ...restOptions } = finalArgs.options
       finalArgs.options = restOptions
     }
     delete finalArgs.baseFile
-    if (endpoint === 'workspaceFiles/readBytes') {
+    if (endpoint === 'workspaceFiles/readBytes' && !completeByteRead) {
       const range = byteOrLineRange(finalArgs)
       const offset = typeof range.offset === 'number' && Number.isInteger(range.offset) && range.offset >= 0 ? range.offset : 0
       const rawLength = typeof range.length === 'number' && Number.isInteger(range.length) && range.length > 0 ? range.length : MAX_READ_BYTES
@@ -1171,6 +1261,21 @@ export class HarnessRemoteBridge {
       }
     }
     return isRecord(rootPayload.args) ? { ...rootPayload, args: finalArgs } : finalArgs
+  }
+
+  private async sessionHasFullAccess(sessionId: string, signal: AbortSignal): Promise<boolean> {
+    try {
+      if (!this.fullAccessPresetEnabled?.()) return false
+      const snapshot = await this.gateway.dispatch('session/projections', { args: { request: { sessionId } } }, signal)
+      if (!snapshot.ok || !isRecord(snapshot.value)) return false
+      const { kind, asOfSeq, values } = snapshot.value
+      // Older Harness versions omit kind on exact, sequenced snapshots.
+      return (kind === undefined || kind === 'sequenced') && Number.isSafeInteger(asOfSeq)
+        && isRecord(values) && isRecord(values.permissions) && values.permissions.currentValue === 'danger-full-access'
+    } catch {
+      signal.throwIfAborted()
+      return false
+    }
   }
 
   private async resolveWorkspaceRootForSession(
@@ -1209,6 +1314,7 @@ export class HarnessRemoteBridge {
     path: string,
     endpoint: string,
     cwd = root,
+    completeByteRead = false,
   ): Promise<string> {
     const supplied = isAbsolute(path) ? resolve(path) : resolve(root, path)
     const cwdRelative = relative(resolve(cwd), supplied)
@@ -1284,7 +1390,8 @@ export class HarnessRemoteBridge {
         throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is not a regular file.', 'not-regular-file')
       }
 
-      if (endpoint === 'workspaceFiles/readAll' && Number(info.size) > MAX_READ_BYTES) {
+      if (completeByteRead) this.assertCompleteWorkspaceReadSize(info.size)
+      if (endpoint === 'workspaceFiles/readAll' && info.size > MAX_READ_BYTES) {
         throw workspaceFileFailure('WORKSPACE_TOO_LARGE', 'The requested workspace file is too large.', 'too-large')
       }
 
@@ -1325,6 +1432,11 @@ function isPathOutside(rel: string): boolean {
     return rel.startsWith('..\\') || rel.startsWith('../')
   }
   return rel.startsWith('../')
+}
+
+function isCompleteWorkspaceRead(args: Record<string, unknown>): boolean {
+  const options = isRecord(args.options) ? args.options : undefined
+  return !('range' in args || 'offset' in args || 'length' in args || (options !== undefined && 'range' in options))
 }
 
 function byteOrLineRange(args: Record<string, unknown>): Record<string, unknown> {
@@ -1573,7 +1685,7 @@ export async function dispatchCommandForHost(
   )
 }
 
-function normalizeWorkspaceBinaryResult(endpoint: string, result: TypertRpcResult): TypertRpcResult {
+function normalizeWorkspaceBinaryResult(endpoint: string, result: TypertRpcResult, rawBytes = false): TypertRpcResult {
   if (result.ok !== true || (endpoint !== 'workspaceFiles/readBytes' && !OFFICE_RENDER_ENDPOINTS.has(endpoint))) return result
   if (!isJsonRecord(result.value)) return result
   const directBytes = isBinary(result.value.data) ? result.value.data : undefined
@@ -1584,7 +1696,7 @@ function normalizeWorkspaceBinaryResult(endpoint: string, result: TypertRpcResul
     ok: true,
     value: {
       ...result.value,
-      data: Buffer.from(bytes).toString('base64'),
+      data: rawBytes ? bytes : Buffer.from(bytes).toString('base64'),
     },
   }
 }

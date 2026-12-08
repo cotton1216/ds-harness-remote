@@ -1,3 +1,4 @@
+import { tmpFileRoot } from './tmp-file-root.js'
 import { realpath, lstat, readdir, open, stat, watch } from 'node:fs/promises'
 import { isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { RpcError } from './safe-error.js'
@@ -96,7 +97,9 @@ export class WorkspaceBridge {
     const root = await this.rootFor(sessionId, signal)
     const path = typeof args.path === 'string' ? args.path : '.'
     signal.throwIfAborted()
-    const target = await this.safePath(root, path, endpoint === 'workspaceFiles/list')
+    const directory = endpoint === 'workspaceFiles/list'
+    const temp = directory ? undefined : await tmpFileRoot(path, root)
+    const target = await this.safePath(temp?.root ?? root, temp?.path ?? path, directory)
     try {
       if (endpoint === 'workspaceFiles/list') {
         const entries = await readdir(target, { withFileTypes: true })
@@ -162,8 +165,23 @@ export class WorkspaceBridge {
         }
       }
       const text = bytes.toString('utf8')
+      if (endpoint === 'workspaceFiles/read') {
+        // Text previews use one-based line offsets. Keep the original line
+        // endings so consecutive pages can be concatenated without changes.
+        const lineOffset = Math.max(1, offset)
+        let pageStart = 0
+        let pageEnd = 0
+        let lines = 0
+        for (let line = 1; pageEnd < text.length && lines < limit; line++) {
+          const newline = text.indexOf('\n', pageEnd)
+          pageEnd = newline === -1 ? text.length : newline + 1
+          if (line < lineOffset) pageStart = pageEnd
+          else lines++
+        }
+        return { ok: true, value: { absolutePath, version, text: text.slice(pageStart, pageEnd), offset: lineOffset, lines, eof: pageEnd === text.length } }
+      }
       const slice = text.slice(offset, offset + limit)
-      return { ok: true, value: { absolutePath: target, version: `${info.mtimeMs}:${info.size}`, text: slice, offset, lines: slice.split('\n').length, eof: offset + slice.length >= text.length } }
+      return { ok: true, value: { absolutePath, version, text: slice, offset, lines: slice.split('\n').length, eof: offset + slice.length >= text.length } }
     } catch (error) {
       if (error instanceof RpcError) throw error
       const reason = (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 'not-found' : 'io'

@@ -872,7 +872,7 @@ const zhCN = {
     identityChangedError: '检测到设备安全身份已变更，已停止自动信任以保护你的数据。请在设置中清除本地数据或重新绑定设备。',
     loadFailed: '无法读取设备详情，请检查网络连接后刷新重试。',
   },
-  sessionInfo: { title: '对话信息', workspaceInfo: '工作区信息', host: '主机', workspaceDirectory: '工作区目录', sessionDirectory: '对话目录' },
+  sessionInfo: { title: '对话信息', workspaceInfo: '工作区信息', host: '主机', workspaceDirectory: '工作区目录', sessionDirectory: '对话目录', usageTitle: 'Token 用量', usageSent: '发送', usageReceived: '接收', usageCacheRate: '缓存读取占比', usageContextWindow: '上下文窗口', usageUnavailable: '暂无用量数据' },
   sessions: {
     archive: '归档对话',
     archiveTitle: '归档这段对话？',
@@ -1340,7 +1340,7 @@ const zhCN = {
     OPENCODE_UNAVAILABLE: '这台设备上的 OpenCode 当前不可用，请确认电脑端已启用并运行 OpenCode。',
     OPENCODE_BINARY_UNAVAILABLE: '电脑端未能启动 OpenCode CLI，请检查电脑端安装与环境配置。',
     ACP_HISTORY_TOO_LARGE: '这段对话历史超出远程传输上限。请返回对话列表刷新或新建对话继续。',
-    ACP_PROCESS_LIMIT: '电脑端同时打开的后端会话过多，请稍后关闭部分会话再试。',
+    ACP_PROCESS_LIMIT: '电脑端同时运行的后端会话过多，请等待部分回复完成或停止后再试。',
     ACP_SESSION_NOT_LOADED: '对话尚未加载完成，请重新打开此对话后再试。',
     ACP_SESSION_ARCHIVED: '这段 OpenCode 对话已归档，无法继续操作。',
     INTERNAL_ERROR: '暂无法完成此请求，请稍后重试。',

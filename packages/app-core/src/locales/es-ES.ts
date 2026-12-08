@@ -874,7 +874,7 @@ const esES = {
     identityChangedError: "La identidad de seguridad del dispositivo ha cambiado y se detuvo la confianza automática para proteger tus datos. Borra los datos locales en Ajustes o vuelve a vincular el dispositivo.",
     loadFailed: "No se pudieron cargar los detalles del dispositivo. Verifica tu conexión de red y actualiza para intentarlo de nuevo.",
   },
-  sessionInfo: { title: "Información de conversación", workspaceInfo: "Información del espacio de trabajo", host: "Anfitrión", workspaceDirectory: "Directorio del espacio de trabajo", sessionDirectory: "Directorio de conversación" },
+  sessionInfo: { title: "Información de conversación", workspaceInfo: "Información del espacio de trabajo", host: "Anfitrión", workspaceDirectory: "Directorio del espacio de trabajo", sessionDirectory: "Directorio de conversación", usageTitle: 'Uso de tokens', usageSent: 'Enviados', usageReceived: 'Recibidos', usageCacheRate: 'Proporción de lectura en caché', usageContextWindow: 'Ventana de contexto', usageUnavailable: 'Aún sin datos de uso' },
   sessions: {
     archive: "Archivar conversación",
     archiveTitle: "¿Archivar esta conversación?",
@@ -1331,7 +1331,7 @@ const esES = {
     OPENCODE_UNAVAILABLE: "OpenCode no está disponible en este dispositivo. Asegúrate de que OpenCode esté habilitado y ejecutándose en la computadora.",
     OPENCODE_BINARY_UNAVAILABLE: "No se pudo iniciar OpenCode CLI en la computadora. Comprueba la instalación y la configuración del entorno.",
     ACP_HISTORY_TOO_LARGE: "Este historial de conversación supera el límite de transferencia remota. Actualiza la lista de conversaciones o inicia una nueva conversación.",
-    ACP_PROCESS_LIMIT: "Hay demasiadas sesiones de agentes activas en la computadora. Cierra algunas sesiones y vuelve a intentarlo.",
+    ACP_PROCESS_LIMIT: "Hay demasiadas sesiones de agentes ejecutándose a la vez en la computadora. Espera a que terminen algunas respuestas o detenlas y vuelve a intentarlo.",
     ACP_SESSION_NOT_LOADED: "Esta conversación aún no se ha cargado. Vuelve a abrirla e inténtalo de nuevo.",
     ACP_SESSION_ARCHIVED: "Esta conversación de OpenCode está archivada y ya no se puede modificar.",
     INTERNAL_ERROR: "No se pudo completar esta solicitud en este momento. Vuelve a intentarlo más tarde.",

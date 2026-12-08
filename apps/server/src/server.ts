@@ -47,6 +47,7 @@ export interface Config {
   publicUrl: string
   trustedProxyIps?: readonly string[]
   helloTimeoutMs?: number
+  webrtcFallbackTimeoutMs?: number
   heartbeatIntervalMs?: number
   heartbeatDisconnectMs?: number
   forceTerminateGraceMs?: number
@@ -510,6 +511,7 @@ export function createRemoteServer(config: Config) {
   })
   const gateway = new Gateway(server, store, url.origin, {
     ...timing,
+    webrtcFallbackTimeoutMs: config.webrtcFallbackTimeoutMs,
     maxFramesPerSec: normalizeMaxFramesPerSec(config.maxFramesPerSec),
     logLevel: config.logLevel,
     logger: logger.child('gateway'),

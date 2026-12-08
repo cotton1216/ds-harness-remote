@@ -874,7 +874,7 @@ const enUS = {
     identityChangedError: 'The device’s security identity has changed and automatic trust was stopped to protect your data. Clear local data in Settings or rebind the device.',
     loadFailed: 'Could not load device details. Check your network connection and refresh to try again.',
   },
-  sessionInfo: { title: 'Conversation info', workspaceInfo: 'Workspace info', host: 'Host', workspaceDirectory: 'Workspace directory', sessionDirectory: 'Conversation directory' },
+  sessionInfo: { title: 'Conversation info', workspaceInfo: 'Workspace info', host: 'Host', workspaceDirectory: 'Workspace directory', sessionDirectory: 'Conversation directory', usageTitle: 'Token usage', usageSent: 'Sent', usageReceived: 'Received', usageCacheRate: 'Cache read share', usageContextWindow: 'Context window', usageUnavailable: 'No usage data yet' },
   sessions: {
     archive: 'Archive conversation',
     archiveTitle: 'Archive this conversation?',
@@ -1342,7 +1342,7 @@ const enUS = {
     OPENCODE_UNAVAILABLE: 'OpenCode is unavailable on this device. Make sure OpenCode is enabled and running on the computer.',
     OPENCODE_BINARY_UNAVAILABLE: 'Could not start the OpenCode CLI on the computer. Check the installation and environment settings.',
     ACP_HISTORY_TOO_LARGE: 'This conversation history exceeds the remote transfer limit. Refresh the conversation list or start a new conversation.',
-    ACP_PROCESS_LIMIT: 'Too many agent sessions are active on the computer. Close some sessions and try again.',
+    ACP_PROCESS_LIMIT: 'Too many agent sessions are running at once on the computer. Wait for some replies to finish or stop them, then try again.',
     ACP_SESSION_NOT_LOADED: 'This conversation is not loaded yet. Reopen it and try again.',
     ACP_SESSION_ARCHIVED: 'This OpenCode conversation is archived and can no longer be modified.',
     INTERNAL_ERROR: 'Could not complete this request right now. Try again later.',
