@@ -589,7 +589,6 @@ export function ChatScreen({
     <HostSessionsDrawer
       key={inlineMode ? 'inline-navigation' : 'navigation-drawer'}
       inline={inlineMode}
-      backdropBlurTarget={inlineMode ? undefined : drawerGlassTarget}
       open={inlineMode ? true : sessionsOpen}
       errorBannerVisible={active}
       entrance={inlineMode ? 'immediate' : drawerEntrance}
