@@ -49,7 +49,9 @@ export function OidcCallback({ onAuthSuccess }: { onAuthSuccess: (account: Accou
     const denied = params.get('error')
     if (denied !== null) {
       const description = params.get('error_description') ?? ''
-      if (denied === 'access_denied' && /not authorized/i.test(description)) {
+      if (denied === 'login_required' || denied === 'interaction_required') {
+        setError({ kind: 'failed', text: '当前网页的企业登录状态已过期，请返回登录完成身份认证。' })
+      } else if (denied === 'access_denied' && /not authorized/i.test(description)) {
         // 账号本身没被授予「如意 AI 客户端」：换账号才有意义，重试同一个账号只会再被挡。
         setError({ kind: 'noAccess', text: '当前账号没有访问如意 AI 的权限。请切换有权限的企业账号后重试。' })
       } else if (denied === 'access_denied') {

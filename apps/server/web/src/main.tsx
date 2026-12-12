@@ -7,6 +7,7 @@ import { LoginPanel } from './LoginPanel'
 import { OidcCallback } from './OidcCallback'
 import { DevicesPage } from './DevicesPage'
 import { HomePage } from './HomePage'
+import { MobileEntry } from './MobileEntry'
 import { api, RequestError, type Account } from './api'
 import 'antd/dist/reset.css'
 import './upstream.css'
@@ -38,6 +39,7 @@ function App() {
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
   useEffect(() => {
+    if (window.location.pathname === '/app/mobile') { setAccount(null); return }
     api<Account>('/auth/me').then(setAccount).catch(err => {
       if (!(err instanceof RequestError && err.status === 401)) setError(err instanceof Error ? err.message : '无法连接服务。')
       setAccount(null)
@@ -55,7 +57,7 @@ function App() {
     if (window.location.pathname !== '/app/remote') window.history.replaceState({}, '', '/app/remote')
     setPath('/app/remote')
   }, [])
-  const content = account === undefined
+  const content = path === '/app/mobile' ? <MobileEntry /> : account === undefined
     ? <div className="route-loading auth-route-loading" role="status">正在检查登录状态…</div>
     : path === '/app/callback'
       ? <OidcCallback onAuthSuccess={login} />
